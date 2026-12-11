@@ -7,3 +7,4 @@ out
 samples
 *.tsbuildinfo
 next-env.d.ts
+dump.rdb
