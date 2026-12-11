@@ -2,7 +2,6 @@ import { json, requireSession, route } from "@/lib/api";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
 import { getUsage } from "@/lib/usage";
-import { upsellerStatus } from "@/lib/upseller";
 
 /** Indicadores do painel. ?days=7|30|90 (padrão 30). */
 export const GET = route(async (req) => {
@@ -111,6 +110,7 @@ export const GET = route(async (req) => {
     byStore: byStoreRows
       .map((r) => ({ store: r.store ?? "Sem código", count: r._count }))
       .sort((a, b) => b.count - a.count),
-    upseller: upsellerStatus(),
+    // Vendas da UpSeller: só o proprietário vê.
+    canSeeSales: s.role === "OWNER",
   });
 });

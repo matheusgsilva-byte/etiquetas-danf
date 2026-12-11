@@ -1,4 +1,4 @@
-import { json, requireSession, route } from "@/lib/api";
+import { json, requireRole, requireSession, route } from "@/lib/api";
 import { salesByDate, salesByShop, spDate, topSkus, unsold, upsellerStatus } from "@/lib/upseller";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +9,12 @@ const reason = (r: PromiseSettledResult<unknown>) =>
 /**
  * Vendas da UpSeller para o Painel: últimos 7 dias (limite da UpSeller por
  * consulta), por dia e por loja, SKUs mais vendidos e produtos parados.
+ * Restrito ao proprietário da conta.
  */
 export const GET = route(async () => {
-  await requireSession();
+  const s = await requireSession();
+  // Dados financeiros: só o proprietário da conta vê (funcionários não).
+  requireRole(s, ["OWNER"]);
   const status = upsellerStatus();
   if (!status.configured) return json({ configured: false, missing: status.missing });
 

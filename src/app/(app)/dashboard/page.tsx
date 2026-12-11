@@ -28,6 +28,7 @@ interface Dashboard {
   duplicatesBlocked: number;
   topProducts: { lotKey: string; count: number; description: string | null; variation: string | null; quantity: number | null }[];
   byStore: { store: string; count: number }[];
+  canSeeSales: boolean;
 }
 
 function TodayFigure({ label, value, note }: { label: string; value: number; note: string }) {
@@ -113,7 +114,7 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      <UpsellerSection />
+      {data?.canSeeSales && <UpsellerSection />}
 
       <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
