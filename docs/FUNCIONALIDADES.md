@@ -74,7 +74,7 @@ Aba própria (`/massa`) para imprimir em sequência os pedidos **idênticos**: u
 
 Expedição do dia (etiquetas lidas e impressas, DANFE repetidas barradas), números do período, gráfico diário, produtos que mais saem (por lote), pedidos por loja e últimos PDFs.
 
-**UpSeller:** a API aberta da UpSeller (planos Pro, Enterprise, Enterprise Plus e Kit; o token é gerado só na conta principal em Plataforma Aberta → API / MCP) oferece estoque, análises de vendas (até 7 dias por consulta) e produtos — não oferece etiquetas, NF-e/DANFE nem declaração de conteúdo. Com `UPSELLER_CLIENT_ID` e `UPSELLER_API_TOKEN` definidos, o painel mostra a conexão como configurada; as consultas serão ligadas com a documentação técnica da conta.
+**UpSeller (somente leitura):** seção "Vendas na UpSeller" com os últimos 7 dias (limite da UpSeller por consulta): faturamento e pedidos válidos com variação contra a semana anterior, ticket médio, cancelados, faturamento por dia, ranking das lojas e os 10 SKUs mais vendidos (com foto). As análises de vendas só existem pelo MCP da UpSeller (`https://openapi.upseller.com/mcp`); estoque, pedidos manuais e produtos pela API REST (`https://openapi.upseller.com/erp/...`). Variáveis no serviço web: `UPSELLER_CLIENT_ID`, `UPSELLER_API_TOKEN` e `UPSELLER_MCP_TOKEN` (UpSeller → Plataforma Aberta → API / MCP, conta principal). Respostas ficam 5 minutos em cache. Nenhuma ferramenta de criação é chamada. A API não oferece etiquetas, NF-e/DANFE nem declaração de conteúdo.
 
 ## Duplicidades
 

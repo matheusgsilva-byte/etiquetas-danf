@@ -33,6 +33,8 @@ const schema = z
     /** API aberta da UpSeller (Plataforma Aberta → API / MCP, conta principal). */
     UPSELLER_CLIENT_ID: z.string().optional(),
     UPSELLER_API_TOKEN: z.string().optional(),
+    /** Token MCP: as análises de vendas só existem pelas ferramentas MCP. */
+    UPSELLER_MCP_TOKEN: z.string().optional(),
     MAIL_FROM: z.string().default("LabelHub Cloud <no-reply@labelhub.local>"),
 
     ALLOW_REGISTRATION: z

@@ -10,7 +10,7 @@ const securityHeaders = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""),
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
+      "img-src 'self' data: blob: https:", // fotos de produtos vindas da UpSeller (marketplaces)
       "font-src 'self' data:",
       "connect-src 'self'",
       // Visualização do PDF: links assinados podem apontar para o S3/armazenamento externo.

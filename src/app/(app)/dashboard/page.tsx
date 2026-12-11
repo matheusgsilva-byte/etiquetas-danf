@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Boxes, Download, Inbox, Layers, PlugZap, ShieldCheck } from "lucide-react";
+import { Boxes, Download, Inbox, Layers } from "lucide-react";
 import { JobStatusBadge } from "@/components/badges";
+import { UpsellerSection } from "@/components/upseller-section";
 import { Alert, ButtonLink, Card, cx, EmptyState, ProgressBar, Spinner } from "@/components/ui";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatDuration, formatNumber, plural } from "@/lib/format";
@@ -27,7 +28,6 @@ interface Dashboard {
   duplicatesBlocked: number;
   topProducts: { lotKey: string; count: number; description: string | null; variation: string | null; quantity: number | null }[];
   byStore: { store: string; count: number }[];
-  upseller: { configured: boolean };
 }
 
 function TodayFigure({ label, value, note }: { label: string; value: number; note: string }) {
@@ -82,20 +82,6 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-semibold sm:text-[28px]">Painel da expedição</h1>
           <p className="mt-1 text-ink-soft first-letter:uppercase">{todayLabel()}</p>
         </div>
-        <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Período">
-          {[7, 30, 90].map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="tab"
-              aria-selected={days === d}
-              onClick={() => setDays(d)}
-              className={cx("h-8 rounded-md px-3", days === d ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
-            >
-              {d} dias
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Atalhos das duas formas de imprimir */}
@@ -125,6 +111,29 @@ export default function DashboardPage() {
           <p className="mt-4 font-display text-xl font-semibold">Unificador de etiquetas</p>
           <p className="mt-1 max-w-md text-ink-soft">Junte PDFs de vários marketplaces num só arquivo, na ordem que quiser.</p>
         </Link>
+      </div>
+
+      <UpsellerSection />
+
+      <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
+        <div>
+          <h2 className="text-xl font-semibold">Expedição no LabelHub</h2>
+          <p className="text-sm text-ink-soft">Etiquetas lidas e impressas pelo sistema</p>
+        </div>
+        <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Período">
+          {[7, 30, 90].map((d) => (
+            <button
+              key={d}
+              type="button"
+              role="tab"
+              aria-selected={days === d}
+              onClick={() => setDays(d)}
+              className={cx("h-8 rounded-md px-3", days === d ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+            >
+              {d} dias
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && <Alert tone="danger">{error}</Alert>}
@@ -195,8 +204,8 @@ export default function DashboardPage() {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card title="Pedidos por loja" description="Pelo código no fim do SKU">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Card title="Etiquetas por loja" description="Pelo código no fim do SKU">
               {data.byStore.length === 0 ? (
                 <p className="text-sm text-ink-faint">Sem etiquetas no período.</p>
               ) : (
@@ -213,34 +222,6 @@ export default function DashboardPage() {
                     </li>
                   ))}
                 </ul>
-              )}
-            </Card>
-
-            <Card title="UpSeller">
-              {data.upseller.configured ? (
-                <div className="space-y-2 text-sm">
-                  <p className="flex items-center gap-2 font-medium text-ok">
-                    <ShieldCheck className="size-4" aria-hidden /> Token da API configurado
-                  </p>
-                  <p className="text-ink-soft">
-                    Vendas, estoque e produtos da UpSeller aparecem aqui assim que as consultas forem ativadas. O acesso é só de leitura.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3 text-sm">
-                  <p className="flex items-center gap-2 font-medium">
-                    <PlugZap className="size-4 text-tape" aria-hidden /> Aguardando o token da API
-                  </p>
-                  <p className="text-ink-soft">
-                    Com o token, este painel mostra vendas por loja e por produto, produtos parados e estoque por SKU. Etiquetas e DANFE continuam
-                    vindo dos PDFs exportados da UpSeller.
-                  </p>
-                  <ol className="list-decimal space-y-1 pl-5 text-ink-soft">
-                    <li>Na conta principal da UpSeller, abra Plataforma Aberta → API / MCP.</li>
-                    <li>Gere o ID do Cliente e o Token de API.</li>
-                    <li>Peça ao Claude para ligar a UpSeller ao LabelHub.</li>
-                  </ol>
-                </div>
               )}
             </Card>
 
