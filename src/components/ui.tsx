@@ -12,8 +12,8 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-action text-white hover:bg-action-dark disabled:bg-action/50",
-  secondary: "bg-surface text-ink border border-line-strong hover:border-ink-faint hover:bg-paper disabled:text-ink-faint",
+  primary: "bg-action text-on-action shadow-[0_8px_24px_-12px_var(--color-action)] hover:bg-action-dark disabled:opacity-50 disabled:shadow-none",
+  secondary: "bg-raised text-ink border border-line-strong hover:border-action/60 hover:text-ink disabled:text-ink-faint",
   ghost: "text-ink-soft hover:bg-ink/5 hover:text-ink disabled:text-ink-faint",
   danger: "bg-surface text-danger border border-danger/40 hover:bg-danger-soft disabled:opacity-50",
 };
@@ -80,7 +80,7 @@ export function Card({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cx("rounded-lg border border-line bg-surface", className)}>
+    <section className={cx("glass rounded-xl border border-line", className)}>
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
@@ -282,7 +282,7 @@ export function Modal({
       ref={ref}
       onClose={onClose}
       onCancel={onClose}
-      className="m-auto w-[min(92vw,520px)] rounded-lg border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/40"
+      className="m-auto w-[min(92vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-night/70 backdrop:backdrop-blur-sm"
     >
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
         <h2 className="text-base font-semibold">{title}</h2>

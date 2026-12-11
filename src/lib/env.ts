@@ -30,6 +30,9 @@ const schema = z
     SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
 
     SMTP_URL: z.string().optional(),
+    /** API aberta da UpSeller (Plataforma Aberta → API / MCP, conta principal). */
+    UPSELLER_CLIENT_ID: z.string().optional(),
+    UPSELLER_API_TOKEN: z.string().optional(),
     MAIL_FROM: z.string().default("LabelHub Cloud <no-reply@labelhub.local>"),
 
     ALLOW_REGISTRATION: z

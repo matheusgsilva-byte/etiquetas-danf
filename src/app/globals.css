@@ -1,31 +1,67 @@
 @import "tailwindcss";
 
 /*
- * Identidade visual: "papel térmico e fita de expedição".
- * Fundo frio de papel, tinta azul-marinho, ação em ultramar e o amarelo da
- * fita adesiva reservado para avisos (duplicidades, atenção).
+ * Identidade visual: "torre de controle da expedição".
+ * Escuro (padrão): azul-noite com piso pontilhado, vidro e luz ciano de leitor
+ * de código de barras. Claro: papel frio com tinta azul-marinho.
+ * O âmbar da fita adesiva continua reservado para avisos (duplicidades).
+ *
+ * Os componentes usam só estes nomes (ink, paper, surface, action...), então o
+ * tema é trocado redefinindo as variáveis em [data-theme].
  */
 @theme {
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sora), var(--font-plex-sans), ui-sans-serif, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 
-  --color-ink: #1b2433;
-  --color-ink-soft: #4a5568;
-  --color-ink-faint: #7b8696;
-  --color-paper: #f4f6f8;
+  /* Claro */
+  --color-ink: #0f1a33;
+  --color-ink-soft: #46536f;
+  --color-ink-faint: #75809a;
+  --color-paper: #eef2f9;
   --color-surface: #ffffff;
-  --color-line: #dce1e8;
-  --color-line-strong: #c3cbd6;
-  --color-action: #2457f5;
-  --color-action-dark: #1a43c7;
-  --color-action-soft: #e8eeff;
-  --color-tape: #ffd43b;
-  --color-tape-soft: #fff6d1;
-  --color-tape-ink: #6b5200;
-  --color-ok: #127a4b;
-  --color-ok-soft: #e3f5ec;
-  --color-danger: #c42b2b;
-  --color-danger-soft: #fdeaea;
+  --color-raised: #f6f8fc;
+  --color-line: #d9e0ec;
+  --color-line-strong: #bfc9da;
+  --color-action: #0b7fc0;
+  --color-action-dark: #086aa0;
+  --color-action-soft: #e3f3fb;
+  --color-on-action: #ffffff;
+  --color-glow: #7b6cff;
+  --color-tape: #f4b400;
+  --color-tape-soft: #fff5d6;
+  --color-tape-ink: #6b4d00;
+  --color-ok: #0f8a57;
+  --color-ok-soft: #e1f6ec;
+  --color-danger: #c92a42;
+  --color-danger-soft: #fde8ec;
+  /* Sempre escuros, nos dois temas (menu lateral, telas de entrada). */
+  --color-night: #0a0f21;
+  --color-night-soft: #141b35;
+}
+
+:root[data-theme="dark"] {
+  --color-ink: #e8edfa;
+  --color-ink-soft: #a6b0cc;
+  --color-ink-faint: #6f7b9c;
+  --color-paper: #0b1022;
+  --color-surface: #11182f;
+  --color-raised: #172040;
+  --color-line: #232e4e;
+  --color-line-strong: #33406a;
+  --color-action: #38d0f2;
+  --color-action-dark: #1fb4d8;
+  --color-action-soft: #0f2c3d;
+  --color-on-action: #041019;
+  --color-glow: #8b7cff;
+  --color-tape: #ffc53d;
+  --color-tape-soft: #2b2412;
+  --color-tape-ink: #ffd772;
+  --color-ok: #3ddc97;
+  --color-ok-soft: #0f2a22;
+  --color-danger: #ff5d73;
+  --color-danger-soft: #2d1320;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -37,6 +73,15 @@
     font-size: 15px;
     line-height: 1.5;
   }
+  /* Piso pontilhado da expedição, bem discreto, só no tema escuro. */
+  [data-theme="dark"] body {
+    background-image:
+      radial-gradient(1200px 500px at 85% -10%, rgb(56 208 242 / 0.07), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgb(139 124 255 / 0.06), transparent 60%),
+      radial-gradient(circle at 1px 1px, rgb(166 176 204 / 0.07) 1px, transparent 0);
+    background-size: auto, auto, 22px 22px;
+    background-attachment: fixed;
+  }
   :focus-visible {
     outline: 2px solid var(--color-action);
     outline-offset: 2px;
@@ -44,11 +89,27 @@
   h1,
   h2,
   h3 {
-    letter-spacing: -0.01em;
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 }
 
 @layer components {
+  /* Painel de vidro: cartões e áreas principais. */
+  .glass {
+    background: var(--color-surface);
+  }
+  [data-theme="dark"] .glass {
+    background: linear-gradient(180deg, rgb(23 32 64 / 0.72), rgb(17 24 47 / 0.72));
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+  /* Números grandes de painel. */
+  .figure {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+  }
   /* Borda picotada da área de envio, como a lateral de um rolo de etiquetas. */
   .perforated {
     background-image: radial-gradient(circle at 50% 50%, var(--color-paper) 4px, transparent 4.5px);
@@ -57,11 +118,27 @@
   }
   /* Faixa listrada da fita de expedição — usada só para chamar atenção. */
   .tape-stripes {
-    background-image: repeating-linear-gradient(
-      -45deg,
-      var(--color-tape) 0 10px,
-      #ffe27a 10px 20px
-    );
+    background-image: repeating-linear-gradient(-45deg, var(--color-tape) 0 10px, transparent 10px 20px);
+  }
+  /* Linha de leitura do leitor de código de barras (cartões de lote). */
+  .scanline {
+    position: relative;
+    overflow: hidden;
+  }
+  .scanline::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -40%;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, rgb(56 208 242 / 0.18), transparent);
+    animation: scan 1.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+}
+
+@keyframes scan {
+  to {
+    transform: translateX(350%);
   }
 }
 

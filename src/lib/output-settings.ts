@@ -42,6 +42,13 @@ export const outputSettingsSchema = z.object({
   groupByMarketplace: z.boolean().default(false),
   separatorPages: z.boolean().default(false),
   sort: z.enum(["CUSTOM", "UPLOAD", "MARKETPLACE", "FILENAME", "ORDER_ID", "SKU", "DESCRIPTION", "IMPORTED_AT"]).default("UPLOAD"),
+  /**
+   * Impressão em massa: só os lotes escolhidos (chaves de lote), em sequência,
+   * do maior para o menor. Ausente = todas as etiquetas (unificador comum).
+   */
+  lotKeys: z.array(z.string().max(400)).max(5000).optional(),
+  /** Folha de separação no início de cada lote (produto, tamanho e total). */
+  lotSeparators: z.boolean().default(true),
 });
 
 export type OutputSettings = z.infer<typeof outputSettingsSchema>;
@@ -68,5 +75,6 @@ export function describeSettings(s: OutputSettings) {
     if (s.marginMm) parts.push(`margem ${s.marginMm} mm`);
   }
   if (s.groupByMarketplace) parts.push("separado por marketplace");
+  if (s.lotKeys) parts.push(s.lotKeys.length === 1 ? "1 lote" : `${s.lotKeys.length} lotes`);
   return parts.join(" · ");
 }

@@ -3,6 +3,7 @@ import { ApiError, json, parseBody, requireSession, route, type IdParams } from 
 import { audit } from "@/lib/audit";
 import { recomputeDuplicates } from "@/lib/batch-service";
 import { db } from "@/lib/db";
+import { MIXED_LOT } from "@/lib/lots";
 import { normalizeSettings, outputSettingsSchema } from "@/lib/output-settings";
 import { enqueueGenerate } from "@/lib/queue";
 import { serializeJob } from "@/lib/serializers";
@@ -31,7 +32,18 @@ export const POST = route(async (req, { params }: IdParams) => {
   // depois que este foi analisado.
   await recomputeDuplicates(id);
 
-  const baseWhere = { batchId: id, file: { status: "READY" as const } };
+  // Impressão em massa: só as etiquetas dos lotes escolhidos (duplicidades e contagem).
+  const lotKeys = body.settings?.lotKeys;
+  if (lotKeys && !lotKeys.length) throw new ApiError(400, "Escolha pelo menos um lote para imprimir.");
+  const lotWhere = lotKeys
+    ? {
+        OR: [
+          { lotKey: { in: lotKeys.filter((k) => k !== MIXED_LOT) } },
+          ...(lotKeys.includes(MIXED_LOT) ? [{ lotKey: null }] : []),
+        ],
+      }
+    : {};
+  const baseWhere = { batchId: id, file: { status: "READY" as const }, ...lotWhere };
   const pendingDuplicates = await db.label.count({
     where: { ...baseWhere, duplicateType: { not: null }, duplicateDecision: "PENDING" },
   });
@@ -43,18 +55,20 @@ export const POST = route(async (req, { params }: IdParams) => {
     );
   }
 
-  const settings = normalizeSettings({ ...normalizeSettings(batch.settings), ...(body.settings ?? {}) });
+  // A escolha de lotes vale só para esta impressão (não fica salva no lote).
+  const settings = normalizeSettings({ ...normalizeSettings(batch.settings), lotKeys: undefined, ...(body.settings ?? {}) });
+  const { lotKeys: _chosen, ...batchSettings } = settings;
   const included = await db.label.count({ where: { ...baseWhere, excluded: false } });
   if (!included) throw new ApiError(400, "Nenhuma etiqueta selecionada para gerar o PDF.");
 
   const job = await db.$transaction(async (tx) => {
     if (pendingDuplicates) {
       await tx.label.updateMany({
-        where: { batchId: id, duplicateType: { not: null }, duplicateDecision: "PENDING" },
+        where: { batchId: id, duplicateType: { not: null }, duplicateDecision: "PENDING", ...lotWhere },
         data: { duplicateDecision: "KEEP" },
       });
     }
-    await tx.batch.update({ where: { id }, data: { settings, status: "GENERATING" } });
+    await tx.batch.update({ where: { id }, data: { settings: batchSettings, status: "GENERATING" } });
     return tx.job.create({
       data: { orgId: s.org.id, batchId: id, createdById: s.user.id, settings, stage: "Na fila" },
     });

@@ -116,11 +116,10 @@ async function main() {
   assert.equal(result.status, "COMPLETED", result.error);
   step(`PDF gerado: ${result.labelsIncluded} etiquetas, ${result.pageCount} páginas, ${result.labelsDiscarded} descartadas`);
 
-  const redirect = await a.req("GET", `/api/jobs/${job.id}/download`);
-  assert.equal(redirect.status, 302);
-  const signed = redirect.headers.get("location")!;
-  const pdfRes = await fetch(signed.startsWith("http") ? signed : BASE + signed);
+  // O PDF é entregue pelo próprio servidor (sem link pré-assinado do armazenamento).
+  const pdfRes = await a.req("GET", `/api/jobs/${job.id}/download`);
   assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get("content-type"), "application/pdf");
   const bytes = new Uint8Array(await pdfRes.arrayBuffer());
   const doc = await PDFDocument.load(bytes);
   assert.equal(doc.getPageCount(), result.pageCount);
@@ -147,7 +146,7 @@ async function main() {
     .filter((l: any) => MARKER[l.fileName]) // a etiqueta do TikTok é só imagem (sem texto)
     .map((l: any) => MARKER[l.fileName] + (l.pageIndex + 1));
   assert.deepEqual(markers, expected, "ordem do PDF igual à ordem escolhida");
-  step(`download por link temporário ok; PDF válido, 10x15 cm, ordem preservada (${markers.join(" ")})`);
+  step(`download ok; PDF válido, 10x15 cm, ordem preservada (${markers.join(" ")})`);
 
   // Isolamento entre empresas.
   for (const url of [`/api/batches/${batch.id}`, `/api/jobs/${job.id}`, `/api/jobs/${job.id}/download`]) {

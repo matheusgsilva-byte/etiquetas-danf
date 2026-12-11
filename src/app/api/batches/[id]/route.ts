@@ -16,17 +16,20 @@ export const GET = route(async (_req, { params }: IdParams) => {
   const s = await requireSession();
   const { id } = await params;
   const batch = await loadBatch(s.org.id, id);
-  const [files, labels, job] = await Promise.all([
+  const [files, labels, jobs] = await Promise.all([
     db.sourceFile.findMany({ where: { batchId: id }, orderBy: { uploadIndex: "asc" } }),
     db.label.findMany({ where: { batchId: id }, orderBy: [{ position: "asc" }] }),
-    db.job.findFirst({ where: { batchId: id }, orderBy: { queuedAt: "desc" } }),
+    db.job.findMany({ where: { batchId: id }, orderBy: { queuedAt: "desc" }, take: batch.kind === "MASS" ? 100 : 1 }),
   ]);
+  const job = jobs[0] ?? null;
   const fileById = new Map(files.map((f) => [f.id, f]));
   return json({
     batch: serializeBatch(batch),
     files: files.map(serializeFile),
     labels: labels.filter((l) => fileById.has(l.fileId)).map((l) => serializeLabel(l, fileById.get(l.fileId)!)),
     job: job ? serializeJob(job) : null,
+    // Impressão em massa: histórico das impressões deste lote (quais lotes já saíram).
+    jobs: batch.kind === "MASS" ? jobs.map(serializeJob) : undefined,
   });
 });
 

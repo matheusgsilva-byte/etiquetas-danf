@@ -2,6 +2,7 @@ import { json, requireSession, route } from "@/lib/api";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
 import { getUsage } from "@/lib/usage";
+import { upsellerStatus } from "@/lib/upseller";
 
 /** Indicadores do painel. ?days=7|30|90 (padrão 30). */
 export const GET = route(async (req) => {
@@ -27,6 +28,26 @@ export const GET = route(async (req) => {
     }),
     db.job.count({ where: { orgId, status: { in: ["QUEUED", "PROCESSING"] } } }),
     getUsage(orgId),
+  ]);
+
+  // Expedição de hoje (fuso de São Paulo) e produtos/lojas do período.
+  const todayKey = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const startOfToday = new Date(`${todayKey}T00:00:00-03:00`);
+  const [labelsToday, printedTodayJobs, duplicatesBlocked, topProducts, byStoreRows, massOpen] = await Promise.all([
+    db.label.count({ where: { batch: { orgId }, createdAt: { gte: startOfToday } } }),
+    db.job.findMany({ where: { orgId, status: "COMPLETED", finishedAt: { gte: startOfToday } }, select: { labelsIncluded: true } }),
+    db.label.count({ where: { batch: { orgId }, createdAt: { gte: since }, duplicateType: { not: null }, excluded: true } }),
+    db.$queryRaw<{ lotKey: string; n: bigint; description: string | null; variation: string | null; quantity: number | null }[]>`
+      SELECT l."lotKey", count(*) AS n, max(l."description") AS description, max(l."variation") AS variation, max(l."quantity") AS quantity
+      FROM "Label" l JOIN "Batch" b ON b."id" = l."batchId"
+      WHERE b."orgId" = ${orgId} AND l."createdAt" >= ${since} AND l."lotKey" IS NOT NULL AND l."excluded" = false
+      GROUP BY l."lotKey" ORDER BY n DESC LIMIT 8`,
+    db.label.groupBy({
+      by: ["store"],
+      where: { batch: { orgId }, createdAt: { gte: since }, excluded: false },
+      _count: true,
+    }),
+    db.batch.count({ where: { orgId, kind: "MASS", status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
   ]);
 
   const byMarketplace: Record<string, number> = {};
@@ -74,5 +95,22 @@ export const GET = route(async (req) => {
     daily: [...daily.entries()].map(([date, labels]) => ({ date, labels })),
     recent: recent.map((j) => ({ ...serializeJob(j), batchName: j.batch.name })),
     usage,
+    today: {
+      labels: labelsToday,
+      printed: printedTodayJobs.reduce((a, j) => a + j.labelsIncluded, 0),
+      massOpen,
+    },
+    duplicatesBlocked,
+    topProducts: topProducts.map((p) => ({
+      lotKey: p.lotKey,
+      count: Number(p.n),
+      description: p.description,
+      variation: p.variation,
+      quantity: p.quantity,
+    })),
+    byStore: byStoreRows
+      .map((r) => ({ store: r.store ?? "Sem código", count: r._count }))
+      .sort((a, b) => b.count - a.count),
+    upseller: upsellerStatus(),
   });
 });

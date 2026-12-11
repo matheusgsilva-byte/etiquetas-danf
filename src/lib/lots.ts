@@ -1,0 +1,103 @@
+/**
+ * Lotes para a máquina de embalar: pedidos idênticos (um único item, mesmo
+ * produto, mesma variação e mesma quantidade) impressos em sequência.
+ *
+ * O mesmo produto vendido em lojas diferentes costuma ter o código da loja no
+ * fim do SKU ("...-3-G-MAX", "...-3-G-SHOPDE"). Esse final é retirado para que
+ * o produto físico seja o mesmo lote em qualquer loja.
+ */
+import type { LabelItem } from "./pdf/sku";
+
+/** Códigos de loja reconhecidos no fim do SKU (sem acentos, maiúsculas). */
+export const STORE_SUFFIXES = [
+  "MAX",
+  "MAXG",
+  "MARI",
+  "MARIMARIA",
+  "DETHALIE",
+  "SHOPDE",
+  "MALINE",
+  "ALLTH",
+  "ALLTHWEAR",
+] as const;
+
+/** Chave dos pedidos que não formam lote (vários itens ou sem tabela). */
+export const MIXED_LOT = "__MISTO__";
+
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase();
+
+/** SKU sem espaços (as quebras de linha da etiqueta não interferem). */
+const compact = (s: string) => fold(s).replace(/\s+/g, "");
+
+/** Separa o código da loja do fim do SKU, quando reconhecido. */
+export function splitStore(sku: string): { base: string; store: string | null } {
+  const c = compact(sku);
+  const m = c.match(/^(.+)-([A-Z]+)$/);
+  if (m && (STORE_SUFFIXES as readonly string[]).includes(m[2])) return { base: m[1], store: m[2] };
+  return { base: c, store: null };
+}
+
+export interface LotInfo {
+  lotKey: string | null;
+  store: string | null;
+  itemCount: number;
+  /** Soma das quantidades dos itens (unidades vendidas no pedido). */
+  quantity: number | null;
+  variation: string | null;
+}
+
+/** Calcula o lote de uma etiqueta a partir dos itens lidos da tabela. */
+export function lotInfo(items: LabelItem[]): LotInfo {
+  const quantity = items.length && items.every((i) => i.quantity != null)
+    ? items.reduce((a, i) => a + (i.quantity ?? 0), 0)
+    : null;
+  const variation = items.map((i) => i.variation).filter(Boolean).join(" | ") || null;
+  const stores = [...new Set(items.map((i) => (i.sku ? splitStore(i.sku).store : null)).filter(Boolean))] as string[];
+  const store = stores.length === 1 ? stores[0] : null;
+  if (items.length !== 1) return { lotKey: null, store, itemCount: items.length, quantity, variation };
+
+  const [item] = items;
+  const productId = item.sku ? splitStore(item.sku).base : item.description ? compact(item.description) : null;
+  if (!productId || item.quantity == null) return { lotKey: null, store, itemCount: 1, quantity, variation };
+  const variationId = item.variation ? compact(item.variation) : "";
+  return {
+    lotKey: `${productId}|${variationId}|${item.quantity}`.slice(0, 400),
+    store,
+    itemCount: 1,
+    quantity,
+    variation,
+  };
+}
+
+export interface LotLabel {
+  id: string;
+  lotKey: string | null;
+  excluded: boolean;
+}
+
+export interface Lot<T extends LotLabel> {
+  key: string;
+  labels: T[];
+}
+
+/** Agrupa as etiquetas em lotes: maiores primeiro, pedidos mistos por último. */
+export function groupLots<T extends LotLabel>(labels: T[]): Lot<T>[] {
+  const map = new Map<string, T[]>();
+  for (const l of labels) {
+    const key = l.lotKey ?? MIXED_LOT;
+    const list = map.get(key);
+    if (list) list.push(l);
+    else map.set(key, [l]);
+  }
+  return [...map.entries()]
+    .map(([key, list]) => ({ key, labels: list }))
+    .sort((a, b) => {
+      if (a.key === MIXED_LOT) return 1;
+      if (b.key === MIXED_LOT) return -1;
+      return b.labels.length - a.labels.length || a.key.localeCompare(b.key);
+    });
+}

@@ -87,7 +87,7 @@ export function SettingsPanel({
                 onClick={() => onChange({ perSheet: n })}
                 className={cx(
                   "h-8 min-w-12 rounded px-3 text-sm font-medium",
-                  settings.perSheet === n ? "bg-ink text-white" : "text-ink-soft hover:bg-paper",
+                  settings.perSheet === n ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper",
                 )}
               >
                 {n}

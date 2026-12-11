@@ -35,7 +35,7 @@ function Step({ n, title, done, active }: { n: number; title: string; done: bool
       <span
         className={cx(
           "flex size-6 items-center justify-center rounded-full text-xs font-semibold",
-          done ? "bg-ok text-white" : active ? "bg-action text-white" : "bg-line text-ink-soft",
+          done ? "bg-ok text-paper" : active ? "bg-action text-on-action" : "bg-line text-ink-soft",
         )}
       >
         {done ? <CheckCircle2 className="size-4" aria-hidden /> : n}
@@ -477,7 +477,7 @@ export function Workspace({
                             setFilter(f);
                             setShown(PAGE_SIZE);
                           }}
-                          className={cx("h-8 rounded px-2.5", filter === f ? "bg-ink text-white" : "text-ink-soft hover:bg-paper")}
+                          className={cx("h-8 rounded px-2.5", filter === f ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper")}
                         >
                           {label}
                         </button>

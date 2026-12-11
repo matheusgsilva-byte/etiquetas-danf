@@ -15,7 +15,7 @@ import {
 import { loadPdfForProcessing } from "./load";
 import { openWithPdfJs } from "./pdfjs";
 import type { Box } from "./layout";
-import { extractDescription, extractSku, type TextItem } from "./sku";
+import { extractDescription, extractItems, extractSku, type LabelItem, type TextItem } from "./sku";
 
 export interface PageAnalysis {
   index: number;
@@ -37,6 +37,8 @@ export interface PageAnalysis {
   sku: string | null;
   /** Descrição do produto impressa na etiqueta, quando houver. */
   description: string | null;
+  /** Itens da tabela da etiqueta (SKU, descrição, variação, quantidade). */
+  items: LabelItem[];
   fingerprint: string | null;
   thumbnail: Buffer | null;
   blank: boolean;
@@ -253,6 +255,7 @@ async function analyzeLoaded(
         nfeKey: ids.nfeKey ?? null,
         sku: extractSku(positioned, text),
         description: extractDescription(positioned, text),
+        items: extractItems(positioned),
         fingerprint,
         thumbnail: rendered?.thumbnail ?? null,
         blank: rendered?.blank ?? false,

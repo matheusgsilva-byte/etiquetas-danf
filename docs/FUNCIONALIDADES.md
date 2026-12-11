@@ -59,6 +59,23 @@ A descrição do produto (coluna "Descrição"/"Produto" da tabela, ou "Produto:
 
 Uma ressalva: quando uma palavra ocupa a linha inteira da coluna, não dá para saber se a quebra foi no meio da palavra ou entre palavras. Por isso a exibição pode mostrar, por exemplo, "CALCINHASORTIDA" em vez de "CALCINHA SORTIDA". A ordenação não é afetada.
 
+## Impressão em massa (máquina de embalar)
+
+Aba própria (`/massa`) para imprimir em sequência os pedidos **idênticos**: um único item, mesmo produto, mesma variação (tamanho/cor) e mesma quantidade.
+
+- Na análise, cada etiqueta tem a tabela de itens lida (SKU, Descrição, Variação e QTD). A quantidade destacada pela UpSeller entre parênteses ("（2）") é reconhecida.
+- **Lote** = produto + variação + quantidade. O código da loja no fim do SKU (MAX, MARI, DETHALIE, SHOPDE, MALINE, ALLTH — lista em `src/lib/lots.ts`) é ignorado, então o mesmo produto de lojas diferentes cai no mesmo lote. Acentos, espaços e quebras de linha também não separam lotes.
+- Pedidos com mais de um produto (ou sem a tabela) ficam no grupo **Embalar manualmente**.
+- Cada lote é um cartão com o total de pedidos, a miniatura, a variação, a quantidade e as lojas; filtros por busca, situação (a imprimir / impressos) e tamanho mínimo do lote.
+- O PDF sai em 10 × 15 cm, sempre em pé e sem recorte (igual à etiqueta da UpSeller), do maior lote para o menor, com uma **folha de início de lote** opcional (total em destaque, produto, SKU, variação, quantidade por pedido e lojas).
+- Cada impressão guarda os lotes escolhidos: o cartão mostra quando o lote já foi impresso. DANFE repetida continua bloqueada como no unificador.
+
+## Painel
+
+Expedição do dia (etiquetas lidas e impressas, DANFE repetidas barradas), números do período, gráfico diário, produtos que mais saem (por lote), pedidos por loja e últimos PDFs.
+
+**UpSeller:** a API aberta da UpSeller (planos Pro, Enterprise, Enterprise Plus e Kit; o token é gerado só na conta principal em Plataforma Aberta → API / MCP) oferece estoque, análises de vendas (até 7 dias por consulta) e produtos — não oferece etiquetas, NF-e/DANFE nem declaração de conteúdo. Com `UPSELLER_CLIENT_ID` e `UPSELLER_API_TOKEN` definidos, o painel mostra a conexão como configurada; as consultas serão ligadas com a documentação técnica da conta.
+
 ## Duplicidades
 
 | Tipo | Como é detectado |

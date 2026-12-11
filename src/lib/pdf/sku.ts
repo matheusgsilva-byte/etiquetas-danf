@@ -18,6 +18,9 @@ export interface TextItem {
   width: number;
 }
 
+/** Quantidade na coluna QTD: "1", ou destacada entre parênteses quando maior que 1 ("（2）"). */
+const QTY_RE = /^[(（]?\s*(\d+(?:[.,]\d+)?)\s*[)）]?$/;
+
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 function joinWrapped(lines: TextItem[], columnWidth: number): string {
@@ -55,13 +58,26 @@ function clipToColumn(item: TextItem, columnEnd: number): TextItem {
 
 /** Lê uma coluna de tabela pelo cabeçalho; retorna um texto por item (linha da tabela). */
 export function readColumn(items: TextItem[], isHeader: (normalized: string) => boolean): string[] | null {
+  const t = readTableColumn(items, isHeader);
+  if (!t) return null;
+  const values = t.values.filter(Boolean);
+  return values.length ? values : null;
+}
+
+/**
+ * Como readColumn, mas mantém uma posição por item da tabela (vazia quando a
+ * célula não tem texto) e devolve também a quantidade (coluna QTD) de cada item.
+ */
+export function readTableColumn(
+  items: TextItem[],
+  isHeader: (normalized: string) => boolean,
+): { values: string[]; quantities: (number | null)[] } | null {
   const header = items.find((i) => isHeader(norm(i.str)));
   if (!header) return null;
   const sameRow = (i: TextItem) => Math.abs(i.y - header.y) < 3 && i !== header;
   // Próxima coluna à direita (ex.: SKU → Descrição → Variação).
   const right = items.filter((i) => sameRow(i) && i.x > header.x).sort((a, b) => a.x - b.x);
   const nextX = right[0]?.x ?? header.x + 120;
-  const qtyHeader = right.find((i) => /^(qtd|qtde|quant|quantidade)/.test(norm(i.str)));
   const columnWidth = nextX - header.x;
 
   // Fim da tabela: "Total" abaixo do cabeçalho, ou o fim da página.
@@ -77,14 +93,22 @@ export function readColumn(items: TextItem[], isHeader: (normalized: string) => 
   if (!inColumn.length) return null;
 
   // Início de cada item da tabela: as linhas da coluna QTD (ou, sem ela, uma linha só).
+  const qtyHeader = items.find(
+    (i) => Math.abs(i.y - header.y) < 3 && /^(qtd|qtde|quant|quantidade)/.test(norm(i.str)),
+  );
   let rowStarts: number[] = [];
+  let quantities: (number | null)[] = [];
   if (qtyHeader) {
-    rowStarts = items
-      .filter((i) => i.y < header.y - 2 && i.y > bottom && Math.abs(i.x - qtyHeader.x) < 15 && /^\d+([.,]\d+)?$/.test(i.str.trim()))
-      .map((i) => i.y)
-      .sort((a, b) => b - a);
+    const qtyCells = items
+      .filter((i) => i.y < header.y - 2 && i.y > bottom && Math.abs(i.x - qtyHeader.x) < 15 && QTY_RE.test(i.str.trim()))
+      .sort((a, b) => b.y - a.y);
+    rowStarts = qtyCells.map((i) => i.y);
+    quantities = qtyCells.map((i) => Number(i.str.trim().match(QTY_RE)![1].replace(",", ".")));
   }
-  if (!rowStarts.length) rowStarts = [inColumn[0].y];
+  if (!rowStarts.length) {
+    rowStarts = [inColumn[0].y];
+    quantities = [null];
+  }
 
   const rows: TextItem[][] = rowStarts.map(() => []);
   for (const it of inColumn) {
@@ -93,8 +117,7 @@ export function readColumn(items: TextItem[], isHeader: (normalized: string) => 
     for (let r = 0; r < rowStarts.length; r++) if (rowStarts[r] >= it.y - 1.5) idx = r;
     rows[idx].push(it);
   }
-  const values = rows.map((r) => joinWrapped(r, columnWidth)).filter(Boolean);
-  return values.length ? values : null;
+  return { values: rows.map((r) => joinWrapped(r, columnWidth)), quantities };
 }
 
 function fromInline(text: string): string[] | null {
@@ -139,4 +162,36 @@ export function extractDescription(items: TextItem[], fullText: string): string 
 export function descriptionSortKey(description: string | null | undefined): string | null {
   if (!description) return null;
   return description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export interface LabelItem {
+  sku: string | null;
+  description: string | null;
+  variation: string | null;
+  quantity: number | null;
+}
+
+const isSkuHeader = (h: string) => h === "sku";
+const isDescriptionHeader = (h: string) =>
+  h === "descricao" || h === "descricao do produto" || h === "produto" || h === "produtos";
+const isVariationHeader = (h: string) => h === "variacao" || h === "variacoes" || h === "tamanho" || h === "cor/tamanho";
+
+/**
+ * Itens da tabela da etiqueta (SKU, descrição, variação e quantidade),
+ * alinhados por linha. Vazio quando a etiqueta não tem a tabela.
+ */
+export function extractItems(items: TextItem[]): LabelItem[] {
+  const sku = readTableColumn(items, isSkuHeader);
+  const desc = readTableColumn(items, isDescriptionHeader);
+  const variation = readTableColumn(items, isVariationHeader);
+  const base = sku ?? desc ?? variation;
+  if (!base) return [];
+  const n = base.values.length;
+  const at = (t: typeof sku, i: number) => (t && t.values.length === n ? t.values[i] || null : null);
+  return Array.from({ length: n }, (_, i) => ({
+    sku: at(sku, i),
+    description: at(desc, i),
+    variation: at(variation, i),
+    quantity: base.quantities[i] ?? null,
+  })).filter((it) => it.sku || it.description || it.variation);
 }

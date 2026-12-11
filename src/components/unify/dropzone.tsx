@@ -87,7 +87,7 @@ export function Dropzone({
           </p>
         </div>
         {!compact && (
-          <span className="inline-flex h-11 items-center gap-2 rounded-md bg-action px-5 font-medium text-white group-hover:bg-action-dark">
+          <span className="inline-flex h-11 items-center gap-2 rounded-md bg-action px-5 font-medium text-on-action group-hover:bg-action-dark">
             <FileUp className="size-4" aria-hidden /> Selecionar arquivos
           </span>
         )}

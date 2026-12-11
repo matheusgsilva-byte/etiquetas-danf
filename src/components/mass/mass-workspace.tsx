@@ -1,0 +1,719 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { api, ClientApiError, uploadWithProgress } from "@/lib/client/api";
+import { formatDateTime, formatNumber, plural } from "@/lib/format";
+import { groupLots, MIXED_LOT } from "@/lib/lots";
+import { LIMITS } from "@/lib/plans";
+import { JobProgress } from "../job-result";
+import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Spinner, Toggle, useToast } from "../ui";
+import { Dropzone } from "../unify/dropzone";
+import { FilesTable } from "../unify/files-table";
+import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
+
+const UPLOAD_CONCURRENCY = 3;
+const MIN_SIZES = [1, 2, 5, 10, 20] as const;
+type Show = "TODO" | "PRINTED" | "ALL";
+
+interface LotView {
+  key: string;
+  labels: LabelDto[];
+  first: LabelDto;
+  mixed: boolean;
+  stores: string[];
+  printedAt: string | null;
+}
+
+/** Barras de código decorativas no topo do cartão (largura muda com o lote). */
+function Barcode({ seed }: { seed: string }) {
+  const bars = useMemo(() => {
+    let h = 0;
+    for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return Array.from({ length: 34 }, (_, i) => 1 + ((h >> (i % 24)) & 3));
+  }, [seed]);
+  return (
+    <div className="flex h-3 items-stretch gap-[2px] overflow-hidden opacity-70" aria-hidden>
+      {bars.map((w, i) => (
+        <span key={i} className="bg-action" style={{ width: w }} />
+      ))}
+    </div>
+  );
+}
+
+function LotCard({
+  lot,
+  selected,
+  onSelect,
+  onPrint,
+  printing,
+  disabled,
+}: {
+  lot: LotView;
+  selected: boolean;
+  onSelect: (v: boolean) => void;
+  onPrint: () => void;
+  printing: boolean;
+  disabled: boolean;
+}) {
+  const { first, mixed } = lot;
+  const title = mixed ? "Pedidos com itens diferentes" : (first.description ?? first.sku ?? "Produto sem descrição");
+  return (
+    <article
+      className={cx(
+        "glass group relative flex flex-col overflow-hidden rounded-xl border transition-colors",
+        selected ? "border-action shadow-[0_0_0_1px_var(--color-action),0_12px_40px_-18px_var(--color-action)]" : "border-line",
+        mixed && !selected && "border-tape/60",
+        printing && "scanline",
+      )}
+    >
+      <div className="px-4 pt-3">{mixed ? <div className="tape-stripes h-3 rounded-sm opacity-80" aria-hidden /> : <Barcode seed={lot.key} />}</div>
+      <div className="flex gap-4 p-4">
+        <label className="flex shrink-0 cursor-pointer flex-col items-center gap-2">
+          <span className="relative block h-28 w-[76px] overflow-hidden rounded-md border border-line bg-white">
+            {first.thumbnailUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={first.thumbnailUrl} alt="" loading="lazy" className="size-full object-contain" />
+            ) : (
+              <PackageOpen className="absolute inset-0 m-auto size-6 text-ink-faint" aria-hidden />
+            )}
+          </span>
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={(e) => onSelect(e.target.checked)}
+            disabled={disabled}
+            className="size-5 accent-[var(--color-action)]"
+            aria-label={`Selecionar lote: ${title}`}
+          />
+        </label>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <span className="figure text-5xl font-semibold leading-none text-ink">{formatNumber(lot.labels.length)}</span>
+            <span className="text-sm text-ink-soft">{lot.labels.length === 1 ? "pedido" : "pedidos"}</span>
+          </div>
+          <h3 className="mt-2 line-clamp-2 text-[15px] font-medium leading-snug" title={title}>
+            {title}
+          </h3>
+          {mixed ? (
+            <p className="mt-1 text-sm text-tape-ink">Mais de um produto por pedido: embalar manualmente.</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {first.variation && <Badge tone="info">{first.variation}</Badge>}
+              {first.quantity != null && <Badge tone="neutral">{plural(first.quantity, "unidade", "unidades")} por pedido</Badge>}
+              {lot.stores.map((s) => (
+                <Badge key={s} tone="neutral">
+                  {s}
+                </Badge>
+              ))}
+            </div>
+          )}
+          {!mixed && first.sku && <p className="mt-1.5 truncate text-xs text-ink-faint">SKU {first.sku}</p>}
+        </div>
+      </div>
+      <div className="mt-auto flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
+        {lot.printedAt ? (
+          <span className="inline-flex items-center gap-1.5 text-sm text-ok">
+            <CheckCircle2 className="size-4" aria-hidden /> Impresso {formatDateTime(lot.printedAt)}
+          </span>
+        ) : (
+          <span className="text-sm text-ink-faint">Ainda não impresso</span>
+        )}
+        <Button size="sm" variant={lot.printedAt ? "secondary" : "primary"} onClick={onPrint} disabled={disabled}>
+          <Printer className="size-4" aria-hidden /> {lot.printedAt ? "Imprimir de novo" : "Imprimir lote"}
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+function JobRow({ job }: { job: JobDto }) {
+  const running = job.status === "QUEUED" || job.status === "PROCESSING";
+  const lots = job.settings.lotKeys?.length ?? 0;
+  return (
+    <li className="space-y-2 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 text-sm">
+          <p className="font-medium">
+            {plural(lots, "lote", "lotes")} · {plural(job.labelsIncluded ?? 0, "etiqueta", "etiquetas")}
+          </p>
+          <p className="text-ink-faint">{formatDateTime(job.finishedAt ?? job.queuedAt)}</p>
+        </div>
+        {job.status === "FAILED" && <Badge tone="danger">Falhou</Badge>}
+        {job.downloadable && (
+          <div className="flex gap-2">
+            <a href={`/api/jobs/${job.id}/download?inline=1`} target="_blank" rel="noopener" className={buttonClass("secondary", "sm")}>
+              <Eye className="size-4" aria-hidden /> Abrir
+            </a>
+            <a href={`/api/jobs/${job.id}/download`} className={buttonClass("primary", "sm")}>
+              <Download className="size-4" aria-hidden /> Baixar
+            </a>
+          </div>
+        )}
+      </div>
+      {running && <JobProgress job={job} />}
+      {job.status === "FAILED" && job.error && <p className="text-sm text-danger">{job.error}</p>}
+    </li>
+  );
+}
+
+export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: string | null; emptyExtra?: React.ReactNode }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [batchId, setBatchId] = useState<string | null>(initialBatchId);
+  const [data, setData] = useState<BatchDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [busyFiles, setBusyFiles] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [minSize, setMinSize] = useState<number>(1);
+  const [show, setShow] = useState<Show>("TODO");
+  const [separators, setSeparators] = useState(true);
+  const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
+  const [confirmDup, setConfirmDup] = useState<{ message: string; keys: string[] } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
+
+  const batchIdRef = useRef<string | null>(initialBatchId);
+  const creating = useRef<Promise<string> | null>(null);
+  const queue = useRef<UploadItem[]>([]);
+  const active = useRef(0);
+  const dataRef = useRef<BatchDetail | null>(null);
+  const uploadsRef = useRef<UploadItem[]>([]);
+  dataRef.current = data;
+  uploadsRef.current = uploads;
+
+  const load = useCallback(async (id: string) => {
+    try {
+      setData(await api<BatchDetail>(`/api/batches/${id}`));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialBatchId) load(initialBatchId);
+  }, [initialBatchId, load]);
+
+  const files = data?.files ?? [];
+  const labels = useMemo(() => data?.labels ?? [], [data]);
+  const jobs = useMemo(() => data?.jobs ?? [], [data]);
+  const runningJob = jobs.find((j) => j.status === "QUEUED" || j.status === "PROCESSING") ?? null;
+  const analyzing = files.some((f) => f.status === "PENDING" || f.status === "ANALYZING");
+  const uploading = uploads.some((u) => u.status !== "error");
+  const locked = data?.batch.status === "GENERATING" || !!runningJob;
+
+  useEffect(() => {
+    if (!batchId || !(analyzing || uploading || locked)) return;
+    const t = setInterval(() => load(batchId), labels.length > 1500 ? 4000 : 1500);
+    return () => clearInterval(t);
+  }, [batchId, analyzing, uploading, locked, labels.length, load]);
+
+  // Aviso quando uma impressão termina.
+  const lastRunning = useRef<string | null>(null);
+  useEffect(() => {
+    if (runningJob) {
+      lastRunning.current = runningJob.id;
+      return;
+    }
+    if (!lastRunning.current) return;
+    const done = jobs.find((j) => j.id === lastRunning.current);
+    lastRunning.current = null;
+    setPrintingKeys(null);
+    if (done?.status === "COMPLETED") toast("PDF do lote pronto. Clique em Baixar.");
+    if (done?.status === "FAILED") toast("Não foi possível gerar o PDF.", "danger");
+  }, [runningJob, jobs, toast]);
+
+  // ------------------------------------------------------------------ envio
+  const ensureBatch = useCallback(async () => {
+    if (batchIdRef.current) return batchIdRef.current;
+    creating.current ??= api<{ batch: { id: string } }>("/api/batches", { method: "POST", json: { kind: "MASS" } }).then((r) => {
+      batchIdRef.current = r.batch.id;
+      setBatchId(r.batch.id);
+      window.history.replaceState(null, "", `/massa/${r.batch.id}`);
+      return r.batch.id;
+    });
+    return creating.current;
+  }, []);
+
+  const pump = useCallback(async () => {
+    while (active.current < UPLOAD_CONCURRENCY && queue.current.length) {
+      const item = queue.current.shift()!;
+      active.current++;
+      (async () => {
+        try {
+          const id = await ensureBatch();
+          setUploads((us) => us.map((u) => (u.key === item.key ? { ...u, status: "uploading" } : u)));
+          await uploadWithProgress(`/api/batches/${id}/files`, item.file, (p) =>
+            setUploads((us) => us.map((u) => (u.key === item.key ? { ...u, progress: p } : u))),
+          );
+          setUploads((us) => us.filter((u) => u.key !== item.key));
+          await load(id);
+        } catch (err) {
+          setUploads((us) => us.map((u) => (u.key === item.key ? { ...u, status: "error", error: (err as Error).message } : u)));
+        } finally {
+          active.current--;
+          pump();
+        }
+      })();
+    }
+  }, [ensureBatch, load]);
+
+  const addFiles = useCallback(
+    (list: File[]) => {
+      const used = (dataRef.current?.files.length ?? 0) + uploadsRef.current.filter((u) => u.status !== "error").length;
+      let free = Math.max(0, LIMITS.maxFilesPerBatch - used);
+      const items: UploadItem[] = list.map((file) => {
+        const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
+        const isPdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+        if (!isPdf) return { key, file, progress: 0, status: "error", error: "Não é um arquivo PDF." };
+        if (file.size > LIMITS.maxFileSizeMb * 1024 * 1024) {
+          return { key, file, progress: 0, status: "error", error: `Maior que ${LIMITS.maxFileSizeMb} MB. Divida o PDF em partes menores.` };
+        }
+        if (free <= 0) return { key, file, progress: 0, status: "error", error: `Limite de ${LIMITS.maxFilesPerBatch} arquivos atingido.` };
+        free--;
+        return { key, file, progress: 0, status: "queued" };
+      });
+      setUploads((us) => [...us, ...items]);
+      queue.current.push(...items.filter((i) => i.status === "queued"));
+      pump();
+    },
+    [pump],
+  );
+
+  const removeFile = async (fileId: string) => {
+    if (!batchId) return;
+    setBusyFiles((s) => new Set(s).add(fileId));
+    try {
+      await api(`/api/batches/${batchId}/files/${fileId}`, { method: "DELETE" });
+    } catch (err) {
+      toast((err as Error).message, "danger");
+    } finally {
+      setBusyFiles((s) => (s.delete(fileId), new Set(s)));
+      load(batchId);
+    }
+  };
+
+  const retryFile = async (fileId: string) => {
+    if (!batchId) return;
+    await api(`/api/batches/${batchId}/files/${fileId}`, { method: "POST" }).catch((err) => toast(err.message, "danger"));
+    load(batchId);
+  };
+
+  const bulkDuplicates = async (bulk: "REMOVE_PENDING_DUPLICATES" | "KEEP_PENDING_DUPLICATES") => {
+    if (!batchId) return;
+    await api(`/api/batches/${batchId}/labels`, { method: "PATCH", json: { bulk } }).catch((err) => toast(err.message, "danger"));
+    load(batchId);
+  };
+
+  // ------------------------------------------------------------------ lotes
+  const printedAt = useMemo(() => {
+    const map = new Map<string, string>();
+    // Mais antigos primeiro: a impressão mais recente prevalece.
+    for (const j of [...jobs].reverse()) {
+      if (j.status !== "COMPLETED" || !j.settings.lotKeys) continue;
+      for (const k of j.settings.lotKeys) map.set(k, String(j.finishedAt ?? j.queuedAt));
+    }
+    return map;
+  }, [jobs]);
+
+  const lots: LotView[] = useMemo(
+    () =>
+      groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
+        key: g.key,
+        labels: g.labels,
+        first: g.labels[0],
+        mixed: g.key === MIXED_LOT,
+        stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
+        printedAt: printedAt.get(g.key) ?? null,
+      })),
+    [labels, printedAt],
+  );
+
+  const q = query.trim().toLowerCase();
+  const visible = lots.filter((l) => {
+    if (!l.mixed && l.labels.length < minSize) return false;
+    if (show === "TODO" && l.printedAt) return false;
+    if (show === "PRINTED" && !l.printedAt) return false;
+    if (!q) return true;
+    const f = l.first;
+    return [f.description, f.sku, f.variation, ...l.stores].some((t) => t?.toLowerCase().includes(q));
+  });
+
+  const selectedLots = lots.filter((l) => selected.has(l.key));
+  const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.length, 0);
+  const allVisibleSelected = visible.length > 0 && visible.every((l) => selected.has(l.key));
+  const pendingDup = labels.filter((l) => l.duplicateType && l.duplicateDecision === "PENDING");
+  const totalOrders = labels.filter((l) => !l.excluded).length;
+  const realLots = lots.filter((l) => !l.mixed);
+  const inBigLots = realLots.filter((l) => l.labels.length >= 5).reduce((a, l) => a + l.labels.length, 0);
+  const mixedCount = lots.find((l) => l.mixed)?.labels.length ?? 0;
+  const printedOrders = lots.filter((l) => l.printedAt).reduce((a, l) => a + l.labels.length, 0);
+
+  const toggleSelect = (key: string, v: boolean) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (v) n.add(key);
+      else n.delete(key);
+      return n;
+    });
+
+  async function print(keys: string[], confirmDuplicates = false) {
+    if (!batchId || !keys.length) return;
+    setPrintingKeys(keys);
+    try {
+      await api(`/api/batches/${batchId}/generate`, {
+        method: "POST",
+        json: {
+          settings: {
+            // Sempre em pé e sem recorte: a etiqueta sai igual à da UpSeller, na mesma posição em todo o rolo.
+            format: "LABEL_100x150",
+            scaleMode: "FIT",
+            autoRotate: false,
+            trimWhitespace: false,
+            perSheet: 1,
+            lotKeys: keys,
+            lotSeparators: separators,
+            groupByMarketplace: false,
+          },
+          confirmDuplicates,
+        },
+      });
+      setConfirmDup(null);
+      setSelected(new Set());
+      await load(batchId);
+    } catch (err) {
+      setPrintingKeys(null);
+      if (err instanceof ClientApiError && err.code === "DUPLICATES_PENDING") {
+        setConfirmDup({ message: err.message, keys });
+        load(batchId);
+      } else toast((err as Error).message, "danger");
+    }
+  }
+
+  async function deleteBatch() {
+    if (!batchId) return;
+    try {
+      await api(`/api/batches/${batchId}`, { method: "DELETE" });
+      toast("Impressão em massa excluída.");
+      router.replace("/massa");
+      router.refresh();
+    } catch (err) {
+      toast((err as Error).message, "danger");
+    }
+  }
+
+  const hasFiles = files.length > 0 || uploads.length > 0;
+  const errors = files.filter((f) => f.status === "ERROR").length;
+
+  if (initialBatchId && !data && !loadError) {
+    return (
+      <div className="flex justify-center py-24">
+        <Spinner className="size-6" />
+      </div>
+    );
+  }
+  if (loadError && !data) return <Alert tone="danger" title="Não foi possível abrir esta impressão">{loadError}</Alert>;
+
+  return (
+    <div className="space-y-6 pb-28">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold sm:text-[28px]">{data?.batch.name ?? "Impressão em massa"}</h1>
+          <p className="mt-1 max-w-2xl text-ink-soft">
+            Pedidos iguais (mesmo produto, tamanho e quantidade) viram um lote. Imprima lote por lote na etiqueta 10 × 15 e passe na máquina de
+            embalar.
+          </p>
+        </div>
+        {data && (
+          <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} disabled={locked}>
+            <Trash2 className="size-4" aria-hidden /> Excluir
+          </Button>
+        )}
+      </div>
+
+      <Dropzone onFiles={addFiles} compact={hasFiles} disabled={locked} maxFileSizeMb={LIMITS.maxFileSizeMb} />
+
+      {!hasFiles && emptyExtra}
+
+      {hasFiles && (
+        <>
+          {/* Resumo */}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Resumo">
+            {[
+              { label: "Pedidos", value: formatNumber(totalOrders), note: analyzing ? "analisando…" : plural(files.length, "arquivo", "arquivos") },
+              { label: "Lotes de produtos iguais", value: formatNumber(realLots.length), note: `${formatNumber(inBigLots)} pedidos em lotes de 5 ou mais` },
+              { label: "Embalar manualmente", value: formatNumber(mixedCount), note: "pedidos com itens diferentes" },
+              {
+                label: "Já impressos",
+                value: formatNumber(printedOrders),
+                note: totalOrders ? `${Math.round((printedOrders / totalOrders) * 100)}% dos pedidos` : "—",
+              },
+            ].map((m) => (
+              <div key={m.label} className="glass rounded-xl border border-line px-4 py-3.5">
+                <p className="text-sm text-ink-soft">{m.label}</p>
+                <p className="figure mt-1 text-3xl font-semibold">{m.value}</p>
+                <p className="text-xs text-ink-faint">{m.note}</p>
+              </div>
+            ))}
+          </section>
+
+          {(uploads.length > 0 || errors > 0 || analyzing || showFiles) && (
+            <Card
+              title="Arquivos"
+              description={`${plural(files.length, "arquivo", "arquivos")}${errors ? ` · ${errors} com erro` : ""}`}
+              bodyClassName="px-5 py-2"
+            >
+              <FilesTable
+                files={files}
+                uploads={uploads}
+                onRemove={removeFile}
+                onRetry={retryFile}
+                onDismissUpload={(key) => setUploads((us) => us.filter((u) => u.key !== key))}
+                busyIds={busyFiles}
+                locked={!!locked}
+              />
+            </Card>
+          )}
+
+          {pendingDup.length > 0 && (
+            <section className="overflow-hidden rounded-xl border border-tape bg-tape-soft" aria-label="DANFE repetida">
+              <div className="tape-stripes h-2" aria-hidden />
+              <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+                <div className="flex min-w-0 gap-3">
+                  <AlertTriangle className="mt-0.5 size-5 shrink-0 text-tape-ink" aria-hidden />
+                  <div>
+                    <p className="font-semibold">{plural(pendingDup.length, "etiqueta repetida", "etiquetas repetidas")}</p>
+                    <p className="mt-0.5 text-sm text-ink-soft">
+                      Mesma DANFE em outro arquivo ou já impressa antes. Remova para não embalar o mesmo pedido duas vezes.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => bulkDuplicates("KEEP_PENDING_DUPLICATES")} disabled={locked}>
+                    Manter todas
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => bulkDuplicates("REMOVE_PENDING_DUPLICATES")} disabled={locked}>
+                    Remover repetidas
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="min-w-0 space-y-4" aria-label="Lotes">
+              {/* Filtros */}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Buscar produto, SKU, tamanho ou loja"
+                    className="h-10 w-full rounded-lg border border-line-strong bg-raised pr-3 pl-9 text-[15px] placeholder:text-ink-faint focus:border-action focus:outline-none"
+                  />
+                </label>
+                <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Situação">
+                  {(
+                    [
+                      ["TODO", "A imprimir"],
+                      ["PRINTED", "Impressos"],
+                      ["ALL", "Todos"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="tab"
+                      aria-selected={show === v}
+                      onClick={() => setShow(v)}
+                      className={cx("h-8 rounded-md px-3", show === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex items-center gap-1 rounded-lg border border-line p-0.5 text-sm" aria-label="Tamanho mínimo do lote">
+                  <span className="px-2 text-ink-faint">Lotes com</span>
+                  {MIN_SIZES.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={minSize === n}
+                      onClick={() => setMinSize(n)}
+                      className={cx("h-8 rounded-md px-2.5 tabular-nums", minSize === n ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+                    >
+                      {n === 1 ? "todos" : `${n}+`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {labels.length === 0 ? (
+                <div className="glass rounded-xl border border-line">
+                  <EmptyState icon={<PackageOpen className="size-8" />} title={analyzing || uploading ? "Lendo as etiquetas…" : "Nenhuma etiqueta ainda"}>
+                    {analyzing || uploading
+                      ? "Os lotes aparecem aqui conforme cada PDF é lido."
+                      : "Envie os PDFs de DANFE/etiquetas exportados da UpSeller."}
+                  </EmptyState>
+                </div>
+              ) : visible.length === 0 ? (
+                <div className="glass rounded-xl border border-line">
+                  <EmptyState
+                    title={show === "TODO" && lots.every((l) => l.printedAt) ? "Todos os lotes foram impressos" : "Nenhum lote neste filtro"}
+                    action={
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setShow("ALL");
+                          setMinSize(1);
+                          setQuery("");
+                        }}
+                      >
+                        Ver todos os lotes
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-sm text-ink-soft">
+                    <span>
+                      {plural(visible.length, "lote", "lotes")} · {formatNumber(visible.reduce((a, l) => a + l.labels.length, 0))} pedidos
+                    </span>
+                    <button
+                      type="button"
+                      className="text-action hover:underline disabled:opacity-50"
+                      disabled={locked}
+                      onClick={() =>
+                        setSelected((s) => {
+                          const n = new Set(s);
+                          for (const l of visible) {
+                            if (allVisibleSelected) n.delete(l.key);
+                            else n.add(l.key);
+                          }
+                          return n;
+                        })
+                      }
+                    >
+                      {allVisibleSelected ? "Desmarcar estes" : "Selecionar estes"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {visible.map((lot) => (
+                      <LotCard
+                        key={lot.key}
+                        lot={lot}
+                        selected={selected.has(lot.key)}
+                        onSelect={(v) => toggleSelect(lot.key, v)}
+                        onPrint={() => print([lot.key])}
+                        printing={!!runningJob && !!printingKeys?.includes(lot.key)}
+                        disabled={!!locked || analyzing}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <aside className="space-y-4 2xl:sticky 2xl:top-6 2xl:self-start">
+              <Card title="Impressão">
+                <div className="space-y-4">
+                  <p className="text-sm text-ink-soft">Etiqueta 10 × 15 cm, tamanho real, uma por página, na ordem do maior lote para o menor.</p>
+                  <Toggle
+                    checked={separators}
+                    onChange={setSeparators}
+                    label="Folha de início de lote"
+                    description="Uma etiqueta com o produto, o tamanho e o total antes de cada lote."
+                  />
+                  {!showFiles && files.length > 0 && (
+                    <button type="button" className="text-sm text-action hover:underline" onClick={() => setShowFiles(true)}>
+                      Ver arquivos enviados ({files.length})
+                    </button>
+                  )}
+                </div>
+              </Card>
+              {jobs.length > 0 && (
+                <Card title="PDFs gerados" bodyClassName="px-5 py-1">
+                  <ul className="divide-y divide-line">
+                    {jobs.slice(0, 8).map((j) => (
+                      <JobRow key={j.id} job={j} />
+                    ))}
+                  </ul>
+                </Card>
+              )}
+            </aside>
+          </div>
+        </>
+      )}
+
+      {/* Barra de ação fixa: aparece quando há lotes selecionados */}
+      {selectedLots.length > 0 && (
+        <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 lg:pl-64">
+          <div className="glass flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-action/50 px-5 py-3 shadow-[0_20px_60px_-20px_var(--color-action)]">
+            <p className="text-sm">
+              <strong className="figure text-lg">{plural(selectedLots.length, "lote", "lotes")}</strong>{" "}
+              <span className="text-ink-soft">· {plural(selectedLabels, "etiqueta", "etiquetas")}</span>
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                Limpar
+              </Button>
+              <Button onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
+                <Printer className="size-4" aria-hidden /> Gerar PDF dos lotes
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={!!confirmDup}
+        onClose={() => setConfirmDup(null)}
+        title="Etiquetas repetidas sem revisão"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                const keys = confirmDup?.keys ?? [];
+                setConfirmDup(null);
+                await bulkDuplicates("REMOVE_PENDING_DUPLICATES");
+                print(keys);
+              }}
+            >
+              Remover repetidas e gerar
+            </Button>
+            <Button onClick={() => confirmDup && print(confirmDup.keys, true)}>Manter e gerar</Button>
+          </>
+        }
+      >
+        <p>{confirmDup?.message}</p>
+        <p className="mt-2">Se mantiver, o mesmo pedido pode ser embalado duas vezes.</p>
+      </Modal>
+
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Excluir impressão em massa"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Cancelar
+            </Button>
+            <Button variant="danger" onClick={deleteBatch}>
+              Excluir definitivamente
+            </Button>
+          </>
+        }
+      >
+        Os PDFs enviados, as miniaturas e os PDFs gerados serão apagados. Esta ação não pode ser desfeita.
+      </Modal>
+    </div>
+  );
+}

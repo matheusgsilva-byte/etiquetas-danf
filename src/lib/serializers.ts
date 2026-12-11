@@ -77,6 +77,11 @@ export function serializeLabel(l: Label, file: SourceFile) {
     duplicateOfId: l.duplicateOfId,
     duplicateDecision: l.duplicateDecision,
     duplicateNote: l.duplicateNote ?? null,
+    variation: l.variation ?? null,
+    quantity: l.quantity ?? null,
+    itemCount: l.itemCount ?? null,
+    store: l.store ?? null,
+    lotKey: l.lotKey ?? null,
     thumbnailUrl: l.thumbnailKey ? `/api/labels/${l.id}/thumbnail` : null,
   };
 }
@@ -87,6 +92,7 @@ export function serializeBatch(b: Batch) {
   return {
     id: b.id,
     name: b.name,
+    kind: b.kind === "MASS" ? ("MASS" as const) : ("UNIFY" as const),
     status: b.status,
     settings: normalizeSettings(b.settings),
     createdAt: b.createdAt,

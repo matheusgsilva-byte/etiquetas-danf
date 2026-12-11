@@ -26,6 +26,8 @@ export interface SeparatorEntry {
   kind: "separator";
   title: string;
   subtitle: string;
+  /** Separador de lote (máquina de embalar): número grande e linhas de detalhe. */
+  lot?: { count: number; lines: string[] };
 }
 
 export type ComposeEntry = LabelEntry | SeparatorEntry;
@@ -60,7 +62,66 @@ function winAnsi(text: string) {
   return text.replace(/[^\x20-\x7E -ÿ]/g, "?");
 }
 
+function wrapText(text: string, font: PDFFont, size: number, maxWidth: number, maxLines: number) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const w of words) {
+    const next = line ? `${line} ${w}` : w;
+    if (font.widthOfTextAtSize(next, size) <= maxWidth || !line) line = next;
+    else {
+      lines.push(line);
+      line = w;
+    }
+  }
+  if (line) lines.push(line);
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    lines[maxLines - 1] = `${lines[maxLines - 1].replace(/\s+\S*$/, "")}...`;
+  }
+  return lines;
+}
+
+/** Folha de início de lote: quantas etiquetas vêm a seguir e qual produto. */
+function drawLotSeparator(page: PDFPage, font: PDFFont, bold: PDFFont, entry: SeparatorEntry & { lot: NonNullable<SeparatorEntry["lot"]> }) {
+  const { width, height } = page.getSize();
+  const pad = 18;
+  const inner = width - pad * 2;
+  // Faixa preta no topo: fácil de ver no rolo, entre as etiquetas.
+  page.drawRectangle({ x: 0, y: height - 56, width, height: 56, color: rgb(0, 0, 0) });
+  const head = "INICIO DO LOTE";
+  page.drawText(head, { x: pad, y: height - 36, size: 16, font: bold, color: rgb(1, 1, 1) });
+
+  let y = height - 56 - 24;
+  const count = String(entry.lot.count);
+  let countSize = 120;
+  while (countSize > 40 && bold.widthOfTextAtSize(count, countSize) > inner) countSize -= 4;
+  y -= countSize * 0.75;
+  page.drawText(count, { x: pad - 4, y, size: countSize, font: bold });
+  y -= 22;
+  page.drawText(entry.lot.count === 1 ? "etiqueta neste lote" : "etiquetas neste lote", { x: pad, y, size: 13, font });
+
+  y -= 18;
+  page.drawLine({ start: { x: pad, y }, end: { x: width - pad, y }, thickness: 1.5 });
+  y -= 22;
+  for (const line of wrapText(winAnsi(entry.title), bold, 15, inner, 4)) {
+    page.drawText(line, { x: pad, y, size: 15, font: bold });
+    y -= 19;
+  }
+  y -= 6;
+  for (const raw of entry.lot.lines) {
+    for (const line of wrapText(winAnsi(raw), font, 11, inner, 2)) {
+      if (y < 40) break;
+      page.drawText(line, { x: pad, y, size: 11, font });
+      y -= 15;
+    }
+  }
+  const foot = winAnsi(entry.subtitle);
+  page.drawText(foot, { x: pad, y: 20, size: 8, font, color: rgb(0.35, 0.35, 0.35) });
+}
+
 function drawSeparator(page: PDFPage, font: PDFFont, bold: PDFFont, entry: SeparatorEntry) {
+  if (entry.lot) return drawLotSeparator(page, font, bold, { ...entry, lot: entry.lot });
   const { width, height } = page.getSize();
   const title = winAnsi(entry.title);
   let size = Math.min(36, width / 8);

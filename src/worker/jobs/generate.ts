@@ -12,6 +12,7 @@ import { audit } from "../../lib/audit";
 import { recordPrintedKeys } from "../../lib/batch-service";
 import { db } from "../../lib/db";
 import { groupByMarketplace, sortLabels } from "../../lib/labels";
+import { groupLots, MIXED_LOT } from "../../lib/lots";
 import { marketplaceName } from "../../lib/marketplaces";
 import { normalizeSettings } from "../../lib/output-settings";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -53,8 +54,10 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
       where: { batchId: job.batchId, file: { status: "READY", purgedAt: null } },
       include: { file: { select: { id: true, originalName: true, uploadIndex: true, storageKey: true, createdAt: true } } },
     });
-    const included = labels.filter((l) => !l.excluded);
-    const discarded = labels.length - included.length;
+    const lotFilter = settings.lotKeys ? new Set(settings.lotKeys) : null;
+    // Impressão em massa: só as etiquetas dos lotes escolhidos.
+    const included = labels.filter((l) => !l.excluded && (!lotFilter || lotFilter.has(l.lotKey ?? MIXED_LOT)));
+    const discarded = lotFilter ? labels.filter((l) => l.excluded).length : labels.length - included.length;
     if (included.length === 0) throw new Error("Nenhuma etiqueta selecionada para gerar o PDF.");
 
     const ordered = sortLabels(
@@ -78,7 +81,30 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     });
 
     let entries: ComposeEntry[];
-    if (settings.groupByMarketplace) {
+    if (lotFilter) {
+      entries = groupLots(ordered).flatMap((lot) => {
+        const first = lot.labels[0];
+        const stores = [...new Set(lot.labels.map((l) => l.store).filter(Boolean))].join(", ");
+        const mixed = lot.key === MIXED_LOT;
+        const separator: ComposeEntry = {
+          kind: "separator",
+          title: mixed ? "Pedidos com itens diferentes (embalar manualmente)" : (first.description ?? first.sku ?? "Produto"),
+          subtitle: `LabelHub - ${job.batch.name}`,
+          lot: {
+            count: lot.labels.length,
+            lines: mixed
+              ? ["Cada pedido deste grupo tem mais de um produto ou não teve a tabela de itens lida."]
+              : [
+                  first.sku ? `SKU: ${first.sku}` : "",
+                  first.variation ? `Variação: ${first.variation}` : "",
+                  first.quantity != null ? `Quantidade por pedido: ${first.quantity}` : "",
+                  stores ? `Lojas: ${stores}` : "",
+                ].filter(Boolean),
+          },
+        };
+        return [...(settings.lotSeparators ? [separator] : []), ...lot.labels.map(toEntry)];
+      });
+    } else if (settings.groupByMarketplace) {
       entries = groupByMarketplace(ordered).flatMap((g) => [
         ...(settings.separatorPages
           ? [{ kind: "separator" as const, title: marketplaceName(g.marketplace), subtitle: `${g.items.length} etiqueta(s)` }]

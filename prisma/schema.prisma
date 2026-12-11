@@ -83,12 +83,12 @@ model Organization {
   createdAt                    DateTime @default(now())
   updatedAt                    DateTime @updatedAt
 
-  members  Membership[]
-  sessions Session[]
-  invites  Invite[]
-  batches  Batch[]
-  jobs     Job[]
-  audit    AuditLog[]
+  members     Membership[]
+  sessions    Session[]
+  invites     Invite[]
+  batches     Batch[]
+  jobs        Job[]
+  audit       AuditLog[]
   printedKeys PrintedKey[]
 }
 
@@ -153,6 +153,8 @@ model Batch {
   orgId         String
   createdById   String
   name          String
+  /// UNIFY: unificador de etiquetas; MASS: impressão em massa (máquina de embalar).
+  kind          String       @default("UNIFY")
   status        BatchStatus  @default(DRAFT)
   settings      Json
   uploadCounter Int          @default(0)
@@ -165,6 +167,7 @@ model Batch {
   jobs   Job[]
 
   @@index([orgId, createdAt])
+  @@index([orgId, kind, updatedAt])
 }
 
 model SourceFile {
@@ -226,6 +229,16 @@ model Label {
   duplicateDecision DuplicateDecision?
   /// Detalhe da duplicidade mostrado ao usuário (ex.: quando a DANFE já foi impressa).
   duplicateNote     String?
+  /// Variação (tamanho/cor) lida da etiqueta; vários itens separados por " | ".
+  variation         String?
+  /// Unidades vendidas no pedido (soma da coluna QTD).
+  quantity          Int?
+  /// Quantos itens (linhas) a etiqueta tem.
+  itemCount         Int?
+  /// Código da loja reconhecido no fim do SKU (ex.: MAX, SHOPDE).
+  store             String?
+  /// Pedidos idênticos (um item, mesmo produto, variação e quantidade) têm a mesma chave.
+  lotKey            String?
   createdAt         DateTime           @default(now())
   batch             Batch              @relation(fields: [batchId], references: [id], onDelete: Cascade)
   file              SourceFile         @relation(fields: [fileId], references: [id], onDelete: Cascade)

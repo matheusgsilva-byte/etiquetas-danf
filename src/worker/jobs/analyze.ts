@@ -8,6 +8,7 @@ import { shipmentKey } from "../../lib/marketplaces";
 import { descriptionSortKey, skuSortKey } from "../../lib/pdf/sku";
 import { keys, storage } from "../../lib/storage";
 import { recomputeDuplicates, refreshBatchStatus } from "../../lib/batch-service";
+import { lotInfo } from "../../lib/lots";
 
 const POSITION_STRIDE = 10_000;
 
@@ -96,6 +97,7 @@ export async function processAnalyze(fileId: string, isFinalAttempt: boolean) {
         skuKey: skuSortKey(p.sku),
         description: p.description,
         descriptionKey: descriptionSortKey(p.description),
+        ...lotInfo(p.items), // lote para a máquina de embalar
         shipmentKey: shipmentKey(p.marketplace, p),
         fingerprint: p.fingerprint,
         thumbnailKey: thumbKeys.get(p.index) ?? null,

@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Download, FilePlus2, Inbox } from "lucide-react";
-import { JobStatusBadge, MarketplaceBadge } from "@/components/badges";
+import { Boxes, Download, Inbox, Layers, PlugZap, ShieldCheck } from "lucide-react";
+import { JobStatusBadge } from "@/components/badges";
 import { Alert, ButtonLink, Card, cx, EmptyState, ProgressBar, Spinner } from "@/components/ui";
 import { api } from "@/lib/client/api";
-import { formatBytes, formatDateTime, formatDuration, formatNumber } from "@/lib/format";
-import { getMarketplace } from "@/lib/marketplaces";
+import { formatDateTime, formatDuration, formatNumber, plural } from "@/lib/format";
 import type { JobDto } from "@/lib/serializers";
 
 interface Dashboard {
@@ -22,22 +21,36 @@ interface Dashboard {
     avgDurationMs: number | null;
     activeJobs: number;
   };
-  byMarketplace: Record<string, number>;
-  statusCounts: Record<string, number>;
   daily: { date: string; labels: number }[];
   recent: (JobDto & { batchName: string })[];
-  usage: { labelsThisMonth: number; storageBytes: number; members: number };
+  today: { labels: number; printed: number; massOpen: number };
+  duplicatesBlocked: number;
+  topProducts: { lotKey: string; count: number; description: string | null; variation: string | null; quantity: number | null }[];
+  byStore: { store: string; count: number }[];
+  upseller: { configured: boolean };
 }
 
-function Metric({ label, value, note }: { label: string; value: string; note?: string }) {
+function TodayFigure({ label, value, note }: { label: string; value: number; note: string }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3.5">
+    <div className="glass rounded-xl border border-line px-5 py-4">
       <p className="text-sm text-ink-soft">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {note && <p className="text-xs text-ink-faint">{note}</p>}
+      <p className="figure mt-1 text-4xl font-semibold">{formatNumber(value)}</p>
+      <p className="text-xs text-ink-faint">{note}</p>
     </div>
   );
 }
+
+function PeriodFigure({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="px-4 py-3">
+      <p className="text-xs text-ink-faint">{label}</p>
+      <p className="figure text-xl font-semibold">{value}</p>
+    </div>
+  );
+}
+
+const todayLabel = () =>
+  new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" });
 
 export default function DashboardPage() {
   const [days, setDays] = useState(30);
@@ -59,28 +72,17 @@ export default function DashboardPage() {
   }, [days]);
 
   const maxDaily = Math.max(1, ...(data?.daily.map((d) => d.labels) ?? [1]));
-  const mps = Object.entries(data?.byMarketplace ?? {}).sort((a, b) => b[1] - a[1]);
-  const maxMp = Math.max(1, ...mps.map(([, n]) => n));
+  const maxTop = Math.max(1, ...(data?.topProducts.map((p) => p.count) ?? [1]));
+  const maxStore = Math.max(1, ...(data?.byStore.map((s) => s.count) ?? [1]));
 
   return (
     <div className="space-y-6">
-      {/* Ação principal */}
-      <section className="flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-lg bg-ink px-6 py-7 text-white sm:px-8">
-        <div className="max-w-xl">
-          <h1 className="text-2xl font-semibold sm:text-[28px]">Etiquetas do dia, um PDF só.</h1>
-          <p className="mt-2 text-white/70">
-            Envie os PDFs de todos os marketplaces de uma vez. O LabelHub identifica cada etiqueta, aponta duplicidades e monta o arquivo pronto
-            para a impressora.
-          </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold sm:text-[28px]">Painel da expedição</h1>
+          <p className="mt-1 text-ink-soft first-letter:uppercase">{todayLabel()}</p>
         </div>
-        <Link href="/unificar" className="inline-flex h-12 items-center gap-2 rounded-md bg-white px-6 font-medium text-ink transition-colors hover:bg-action-soft">
-          <FilePlus2 className="size-5" aria-hidden /> Unificar etiquetas PDF
-        </Link>
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Visão geral</h2>
-        <div className="inline-flex rounded-md border border-line bg-surface p-0.5 text-sm" role="tablist" aria-label="Período">
+        <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Período">
           {[7, 30, 90].map((d) => (
             <button
               key={d}
@@ -88,12 +90,41 @@ export default function DashboardPage() {
               role="tab"
               aria-selected={days === d}
               onClick={() => setDays(d)}
-              className={cx("h-8 rounded px-3", days === d ? "bg-ink text-white" : "text-ink-soft hover:bg-paper")}
+              className={cx("h-8 rounded-md px-3", days === d ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
             >
               {d} dias
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Atalhos das duas formas de imprimir */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Link
+          href="/massa"
+          className="group relative overflow-hidden rounded-2xl border border-action/40 bg-night p-6 text-white shadow-[0_24px_60px_-30px_var(--color-action)] transition-colors hover:border-action"
+        >
+          <div
+            className="pointer-events-none absolute inset-0 opacity-60"
+            style={{ background: "radial-gradient(500px 220px at 100% 0%, rgb(56 208 242 / 0.25), transparent 70%)" }}
+            aria-hidden
+          />
+          <Boxes className="relative size-8 text-[#38d0f2]" aria-hidden />
+          <p className="relative mt-4 font-display text-xl font-semibold">Impressão em massa</p>
+          <p className="relative mt-1 max-w-md text-white/70">
+            Pedidos iguais agrupados por produto, tamanho e quantidade, prontos para a máquina de embalar.
+          </p>
+          {data && data.today.massOpen > 0 && (
+            <p className="relative mt-4 inline-flex rounded-full bg-white/10 px-3 py-1 text-sm">
+              {plural(data.today.massOpen, "impressão em andamento", "impressões em andamento")}
+            </p>
+          )}
+        </Link>
+        <Link href="/unificar" className="glass group rounded-2xl border border-line p-6 transition-colors hover:border-action/60">
+          <Layers className="size-8 text-action" aria-hidden />
+          <p className="mt-4 font-display text-xl font-semibold">Unificador de etiquetas</p>
+          <p className="mt-1 max-w-md text-ink-soft">Junte PDFs de vários marketplaces num só arquivo, na ordem que quiser.</p>
+        </Link>
       </div>
 
       {error && <Alert tone="danger">{error}</Alert>}
@@ -103,29 +134,34 @@ export default function DashboardPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Metric label="Arquivos importados" value={formatNumber(data.totals.filesImported)} />
-            <Metric label="Etiquetas identificadas" value={formatNumber(data.totals.labelsIdentified)} />
-            <Metric label="Etiquetas impressas" value={formatNumber(data.totals.labelsPrinted)} note={`${formatNumber(data.totals.labelsDiscarded)} descartadas`} />
-            <Metric label="Páginas geradas" value={formatNumber(data.totals.pagesGenerated)} />
-            <Metric label="PDFs unificados" value={formatNumber(data.totals.pdfsGenerated)} note={data.totals.activeJobs ? `${data.totals.activeJobs} em processamento` : undefined} />
-            <Metric label="Tempo médio por lote" value={formatDuration(data.totals.avgDurationMs)} />
+          <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Hoje">
+            <TodayFigure label="Etiquetas lidas hoje" value={data.today.labels} note="dos PDFs enviados" />
+            <TodayFigure label="Etiquetas impressas hoje" value={data.today.printed} note="em PDFs gerados" />
+            <TodayFigure label="DANFE repetidas barradas" value={data.duplicatesBlocked} note={`nos últimos ${data.days} dias`} />
+          </section>
+
+          <div className="glass grid grid-cols-2 divide-line rounded-xl border border-line sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+            <PeriodFigure label="Arquivos enviados" value={formatNumber(data.totals.filesImported)} />
+            <PeriodFigure label="Etiquetas lidas" value={formatNumber(data.totals.labelsIdentified)} />
+            <PeriodFigure label="Etiquetas impressas" value={formatNumber(data.totals.labelsPrinted)} />
+            <PeriodFigure label="PDFs gerados" value={formatNumber(data.totals.pdfsGenerated)} />
+            <PeriodFigure label="Tempo médio por PDF" value={formatDuration(data.totals.avgDurationMs)} />
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <Card title="Etiquetas impressas por dia">
               {data.totals.labelsPrinted === 0 ? (
                 <EmptyState icon={<Inbox className="size-7" />} title="Nenhum PDF gerado no período" />
               ) : (
-                <div className="flex h-44 items-end gap-[3px]" role="img" aria-label="Gráfico de etiquetas impressas por dia">
+                <div className="flex h-52 items-end gap-[3px]" role="img" aria-label="Gráfico de etiquetas impressas por dia">
                   {data.daily.map((d) => (
                     <div key={d.date} className="group relative flex h-full flex-1 items-end">
                       <div
-                        className={cx("w-full rounded-t-sm", d.labels ? "bg-action" : "bg-line")}
+                        className={cx("w-full rounded-t-[3px]", d.labels ? "bg-gradient-to-t from-action/40 to-action" : "bg-line")}
                         style={{ height: d.labels ? `${Math.max(4, (d.labels / maxDaily) * 100)}%` : 2 }}
                       />
-                      <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded bg-ink px-2 py-1 text-xs text-white group-hover:block">
-                        {new Date(`${d.date}T12:00:00`).toLocaleDateString("pt-BR")}: {d.labels}
+                      <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-xs whitespace-nowrap text-paper group-hover:block">
+                        {new Date(`${d.date}T12:00:00`).toLocaleDateString("pt-BR")}: {formatNumber(d.labels)}
                       </span>
                     </div>
                   ))}
@@ -133,103 +169,125 @@ export default function DashboardPage() {
               )}
             </Card>
 
-            <Card title="Etiquetas por marketplace">
-              {mps.length === 0 ? (
-                <p className="text-sm text-ink-faint">Os marketplaces aparecem aqui depois do primeiro PDF gerado.</p>
+            <Card title="Produtos que mais saem" description="Pedidos iguais no período">
+              {data.topProducts.length === 0 ? (
+                <p className="text-sm text-ink-faint">Aparecem aqui depois do primeiro envio de DANFEs.</p>
               ) : (
-                <ul className="space-y-3">
-                  {mps.map(([mp, n]) => (
-                    <li key={mp}>
-                      <div className="flex justify-between text-sm">
-                        <MarketplaceBadge id={mp} />
-                        <span className="tabular-nums font-medium">{formatNumber(n)}</span>
+                <ol className="space-y-3">
+                  {data.topProducts.map((p) => (
+                    <li key={p.lotKey}>
+                      <div className="flex items-end justify-between gap-3 text-sm">
+                        <span className="min-w-0" title={p.description ?? p.lotKey}>
+                          <span className="block truncate">{p.description ?? p.lotKey.split("|")[0]}</span>
+                          <span className="block truncate text-xs text-action">
+                            {[p.variation, p.quantity != null ? plural(p.quantity, "unidade", "unidades") : null].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        <span className="figure shrink-0 text-base font-semibold">{formatNumber(p.count)}</span>
                       </div>
                       <div className="mt-1 h-1.5 rounded-full bg-line">
-                        <div className="h-full rounded-full" style={{ width: `${(n / maxMp) * 100}%`, background: getMarketplace(mp).color }} />
+                        <div className="h-full rounded-full bg-action" style={{ width: `${(p.count / maxTop) * 100}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Card title="Pedidos por loja" description="Pelo código no fim do SKU">
+              {data.byStore.length === 0 ? (
+                <p className="text-sm text-ink-faint">Sem etiquetas no período.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {data.byStore.map((s) => (
+                    <li key={s.store}>
+                      <div className="flex justify-between text-sm">
+                        <span>{s.store}</span>
+                        <span className="figure font-semibold">{formatNumber(s.count)}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full bg-line">
+                        <div className="h-full rounded-full bg-glow" style={{ width: `${(s.count / maxStore) * 100}%` }} />
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
-          </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <Card
-              title="Últimas operações"
-              actions={
-                <ButtonLink href="/historico" variant="ghost" size="sm">
-                  Ver histórico
-                </ButtonLink>
-              }
-              bodyClassName="px-5 py-2"
-            >
-              {data.recent.length === 0 ? (
-                <EmptyState title="Nenhuma unificação ainda" action={<ButtonLink href="/unificar">Unificar etiquetas PDF</ButtonLink>}>
-                  Envie seus PDFs para gerar o primeiro arquivo.
-                </EmptyState>
+            <Card title="UpSeller">
+              {data.upseller.configured ? (
+                <div className="space-y-2 text-sm">
+                  <p className="flex items-center gap-2 font-medium text-ok">
+                    <ShieldCheck className="size-4" aria-hidden /> Token da API configurado
+                  </p>
+                  <p className="text-ink-soft">
+                    Vendas, estoque e produtos da UpSeller aparecem aqui assim que as consultas forem ativadas. O acesso é só de leitura.
+                  </p>
+                </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-sm">
-                    <thead>
-                      <tr className="border-b border-line text-left text-ink-faint">
-                        <th className="py-2 pr-3 font-medium">Unificação</th>
-                        <th className="px-3 py-2 font-medium">Status</th>
-                        <th className="px-3 py-2 text-right font-medium">Etiquetas</th>
-                        <th className="px-3 py-2 text-right font-medium">Tempo</th>
-                        <th className="w-10 py-2 pl-3" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.recent.map((j) => (
-                        <tr key={j.id} className="border-b border-line/70 last:border-0">
-                          <td className="max-w-[260px] py-2.5 pr-3">
-                            <Link href={`/historico/${j.id}`} className="block truncate font-medium hover:underline">
-                              {j.batchName}
-                            </Link>
-                            <span className="text-xs text-ink-faint">{formatDateTime(j.queuedAt)}</span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <JobStatusBadge status={j.status} />
-                            {(j.status === "PROCESSING" || j.status === "QUEUED") && (
-                              <div className="mt-1 w-24">
-                                <ProgressBar value={j.progress} />
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">{j.status === "COMPLETED" ? formatNumber(j.labelsIncluded) : "—"}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-ink-soft">{formatDuration(j.durationMs)}</td>
-                          <td className="py-2.5 pl-3 text-right">
-                            {j.downloadable && (
-                              <a href={`/api/jobs/${j.id}/download`} className="inline-flex rounded p-1.5 text-ink-soft hover:bg-paper hover:text-ink" aria-label={`Baixar ${j.outputName}`}>
-                                <Download className="size-4" />
-                              </a>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="space-y-3 text-sm">
+                  <p className="flex items-center gap-2 font-medium">
+                    <PlugZap className="size-4 text-tape" aria-hidden /> Aguardando o token da API
+                  </p>
+                  <p className="text-ink-soft">
+                    Com o token, este painel mostra vendas por loja e por produto, produtos parados e estoque por SKU. Etiquetas e DANFE continuam
+                    vindo dos PDFs exportados da UpSeller.
+                  </p>
+                  <ol className="list-decimal space-y-1 pl-5 text-ink-soft">
+                    <li>Na conta principal da UpSeller, abra Plataforma Aberta → API / MCP.</li>
+                    <li>Gere o ID do Cliente e o Token de API.</li>
+                    <li>Peça ao Claude para ligar a UpSeller ao LabelHub.</li>
+                  </ol>
                 </div>
               )}
             </Card>
 
-            <Card title="Uso neste mês">
-              <dl className="space-y-3 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-ink-soft">Etiquetas unificadas</dt>
-                  <dd className="tabular-nums font-medium">{formatNumber(data.usage.labelsThisMonth)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-soft">Armazenamento em uso</dt>
-                  <dd className="tabular-nums font-medium">{formatBytes(data.usage.storageBytes)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-soft">Usuários</dt>
-                  <dd className="tabular-nums font-medium">{formatNumber(data.usage.members)}</dd>
-                </div>
-              </dl>
-              <p className="mt-4 text-sm text-ink-faint">Sem limites de etiquetas, arquivos ou usuários.</p>
+            <Card
+              title="Últimos PDFs"
+              actions={
+                <ButtonLink href="/historico" variant="ghost" size="sm">
+                  Histórico
+                </ButtonLink>
+              }
+              bodyClassName="px-5 py-1"
+            >
+              {data.recent.length === 0 ? (
+                <EmptyState title="Nenhum PDF ainda" />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {data.recent.slice(0, 6).map((j) => (
+                    <li key={j.id} className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <Link href={`/historico/${j.id}`} className="block truncate text-sm font-medium hover:underline">
+                          {j.batchName}
+                        </Link>
+                        <span className="text-xs text-ink-faint">
+                          {formatDateTime(j.queuedAt)}
+                          {j.status === "COMPLETED" && ` · ${plural(j.labelsIncluded ?? 0, "etiqueta", "etiquetas")}`}
+                        </span>
+                        {(j.status === "PROCESSING" || j.status === "QUEUED") && (
+                          <div className="mt-1 w-28">
+                            <ProgressBar value={j.progress} />
+                          </div>
+                        )}
+                      </div>
+                      {j.downloadable ? (
+                        <a
+                          href={`/api/jobs/${j.id}/download`}
+                          className="inline-flex shrink-0 rounded-md p-2 text-ink-soft hover:bg-raised hover:text-ink"
+                          aria-label={`Baixar ${j.outputName}`}
+                        >
+                          <Download className="size-4" />
+                        </a>
+                      ) : (
+                        <JobStatusBadge status={j.status} />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Card>
           </div>
         </>
