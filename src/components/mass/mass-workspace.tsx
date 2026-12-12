@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, ClientApiError, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
-import { groupLots, MIXED_LOT } from "@/lib/lots";
+import { countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Spinner, Toggle, useToast } from "../ui";
@@ -20,6 +20,9 @@ type Show = "TODO" | "PRINTED" | "ALL";
 interface LotView {
   key: string;
   labels: LabelDto[];
+  orders: number;
+  hasLabel: boolean;
+  hasDoc: boolean;
   first: LabelDto;
   mixed: boolean;
   stores: string[];
@@ -90,8 +93,8 @@ function LotCard({
         </label>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="figure text-5xl font-semibold leading-none text-ink">{formatNumber(lot.labels.length)}</span>
-            <span className="text-sm text-ink-soft">{lot.labels.length === 1 ? "pedido" : "pedidos"}</span>
+            <span className="figure text-5xl font-semibold leading-none text-ink">{formatNumber(lot.orders)}</span>
+            <span className="text-sm text-ink-soft">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
           </div>
           <h3 className="mt-2 line-clamp-2 text-[15px] font-medium leading-snug" title={title}>
             {title}
@@ -102,6 +105,7 @@ function LotCard({
             <div className="mt-2 flex flex-wrap gap-1.5">
               {first.variation && <Badge tone="info">{first.variation}</Badge>}
               {first.quantity != null && <Badge tone="neutral">{plural(first.quantity, "unidade", "unidades")} por pedido</Badge>}
+              {lot.hasLabel && lot.hasDoc && <Badge tone="ok">Etiqueta + DANFE</Badge>}
               {lot.stores.map((s) => (
                 <Badge key={s} tone="neutral">
                   {s}
@@ -131,12 +135,14 @@ function LotCard({
 function JobRow({ job }: { job: JobDto }) {
   const running = job.status === "QUEUED" || job.status === "PROCESSING";
   const lots = job.settings.lotKeys?.length ?? 0;
+  const what = job.settings.docFilter === "LABEL" ? " · só etiquetas" : job.settings.docFilter === "DOC" ? " · só DANFE/declaração" : "";
   return (
     <li className="space-y-2 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 text-sm">
           <p className="font-medium">
-            {plural(lots, "lote", "lotes")} · {plural(job.labelsIncluded ?? 0, "etiqueta", "etiquetas")}
+            {plural(lots, "lote", "lotes")} · {plural(job.labelsIncluded ?? 0, "página", "páginas")}
+            {what}
           </p>
           <p className="text-ink-faint">{formatDateTime(job.finishedAt ?? job.queuedAt)}</p>
         </div>
@@ -171,6 +177,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [minSize, setMinSize] = useState<number>(1);
   const [show, setShow] = useState<Show>("TODO");
   const [separators, setSeparators] = useState(true);
+  const [docChoice, setDocChoice] = useState<DocFilter>("ALL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDup, setConfirmDup] = useState<{ message: string; keys: string[] } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -325,7 +332,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
         key: g.key,
         labels: g.labels,
-        first: g.labels[0],
+        orders: g.orders,
+        hasLabel: g.labels.some((l) => l.docType === "LABEL"),
+        hasDoc: g.labels.some((l) => l.docType !== "LABEL"),
+        // Produto, tamanho e quantidade vêm do DANFE/declaração quando houver.
+        first: g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0],
         mixed: g.key === MIXED_LOT,
         stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
         printedAt: printedAt.get(g.key) ?? null,
@@ -335,7 +346,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
   const q = query.trim().toLowerCase();
   const visible = lots.filter((l) => {
-    if (!l.mixed && l.labels.length < minSize) return false;
+    if (!l.mixed && l.orders < minSize) return false;
     if (show === "TODO" && l.printedAt) return false;
     if (show === "PRINTED" && !l.printedAt) return false;
     if (!q) return true;
@@ -343,15 +354,20 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     return [f.description, f.sku, f.variation, ...l.stores].some((t) => t?.toLowerCase().includes(q));
   });
 
+  // O que dá para imprimir neste lote: só aparece a opção que existe nos PDFs enviados.
+  const hasLabels = labels.some((l) => !l.excluded && l.docType === "LABEL");
+  const hasDocs = labels.some((l) => !l.excluded && l.docType !== "LABEL");
+  const docFilter: DocFilter = hasLabels && hasDocs ? docChoice : hasLabels ? "LABEL" : "DOC";
   const selectedLots = lots.filter((l) => selected.has(l.key));
-  const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.length, 0);
+  const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
+  const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
   const allVisibleSelected = visible.length > 0 && visible.every((l) => selected.has(l.key));
   const pendingDup = labels.filter((l) => l.duplicateType && l.duplicateDecision === "PENDING");
-  const totalOrders = labels.filter((l) => !l.excluded).length;
+  const totalOrders = countOrders(labels.filter((l) => !l.excluded));
   const realLots = lots.filter((l) => !l.mixed);
-  const inBigLots = realLots.filter((l) => l.labels.length >= 5).reduce((a, l) => a + l.labels.length, 0);
-  const mixedCount = lots.find((l) => l.mixed)?.labels.length ?? 0;
-  const printedOrders = lots.filter((l) => l.printedAt).reduce((a, l) => a + l.labels.length, 0);
+  const inBigLots = realLots.filter((l) => l.orders >= 5).reduce((a, l) => a + l.orders, 0);
+  const mixedCount = lots.find((l) => l.mixed)?.orders ?? 0;
+  const printedOrders = lots.filter((l) => l.printedAt).reduce((a, l) => a + l.orders, 0);
 
   const toggleSelect = (key: string, v: boolean) =>
     setSelected((s) => {
@@ -377,6 +393,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             perSheet: 1,
             lotKeys: keys,
             lotSeparators: separators,
+            docFilter,
             groupByMarketplace: false,
           },
           confirmDuplicates,
@@ -486,9 +503,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <div className="flex min-w-0 gap-3">
                   <AlertTriangle className="mt-0.5 size-5 shrink-0 text-tape-ink" aria-hidden />
                   <div>
-                    <p className="font-semibold">{plural(pendingDup.length, "etiqueta repetida", "etiquetas repetidas")}</p>
+                    <p className="font-semibold">{plural(countOrders(pendingDup), "pedido repetido", "pedidos repetidos")}</p>
                     <p className="mt-0.5 text-sm text-ink-soft">
-                      Mesma DANFE em outro arquivo ou já impressa antes. Remova para não embalar o mesmo pedido duas vezes.
+                      Mesma DANFE em outro arquivo ou pedido já impresso antes. Remover tira a etiqueta e o DANFE do pedido, para não embalar duas vezes.
                     </p>
                   </div>
                 </div>
@@ -584,7 +601,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <>
                   <div className="flex items-center justify-between text-sm text-ink-soft">
                     <span>
-                      {plural(visible.length, "lote", "lotes")} · {formatNumber(visible.reduce((a, l) => a + l.labels.length, 0))} pedidos
+                      {plural(visible.length, "lote", "lotes")} · {formatNumber(visible.reduce((a, l) => a + l.orders, 0))} pedidos
                     </span>
                     <button
                       type="button"
@@ -625,6 +642,34 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               <Card title="Impressão">
                 <div className="space-y-4">
                   <p className="text-sm text-ink-soft">Etiqueta 10 × 15 cm, tamanho real, uma por página, na ordem do maior lote para o menor.</p>
+                  <div>
+                    <p className="mb-2 text-sm font-medium">O que imprimir</p>
+                    <div className="grid grid-cols-1 gap-1.5" role="radiogroup" aria-label="O que imprimir">
+                      {(
+                        [
+                          ["ALL", "Intercalado", "Etiqueta e logo depois o DANFE/declaração de cada pedido", hasLabels && hasDocs],
+                          ["LABEL", "Só etiquetas", "Etiquetas de envio", hasLabels],
+                          ["DOC", "Só DANFE/declaração", "DANFE ou declaração de conteúdo", hasDocs],
+                        ] as const
+                      ).map(([value, label, hint, available]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          role="radio"
+                          aria-checked={docFilter === value}
+                          disabled={!available || !!locked}
+                          onClick={() => setDocChoice(value)}
+                          className={cx(
+                            "rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                            docFilter === value ? "border-action bg-action-soft" : "border-line hover:border-line-strong",
+                          )}
+                        >
+                          <span className="block text-sm font-medium">{label}</span>
+                          <span className="block text-xs text-ink-faint">{available ? hint : "Envie o PDF correspondente para usar"}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <Toggle
                     checked={separators}
                     onChange={setSeparators}
@@ -658,7 +703,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
           <div className="glass flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-action/50 px-5 py-3 shadow-[0_20px_60px_-20px_var(--color-action)]">
             <p className="text-sm">
               <strong className="figure text-lg">{plural(selectedLots.length, "lote", "lotes")}</strong>{" "}
-              <span className="text-ink-soft">· {plural(selectedLabels, "etiqueta", "etiquetas")}</span>
+              <span className="text-ink-soft">
+                · {plural(selectedOrders, "pedido", "pedidos")} · {plural(selectedLabels, "página", "páginas")}
+              </span>
             </p>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>

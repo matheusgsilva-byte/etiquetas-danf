@@ -80,15 +80,19 @@ export async function processAnalyze(fileId: string, isFinalAttempt: boolean) {
   // Pedidos com várias páginas (o mesmo código UP no topo): a tabela de itens
   // continua na página seguinte. Os itens de todas as páginas valem para o
   // pedido inteiro — e um pedido assim nunca é um lote de produtos iguais.
+  // (A etiqueta e o DANFE do mesmo pedido no mesmo PDF não contam como continuação.)
+  const refKey = (p: (typeof analysis.pages)[number]) => (p.orderRef ? `${p.orderRef}|${p.docType}` : null);
   const pagesByRef = new Map<string, typeof analysis.pages>();
   for (const p of analysis.pages) {
-    if (!p.orderRef) continue;
-    const list = pagesByRef.get(p.orderRef);
+    const k = refKey(p);
+    if (!k) continue;
+    const list = pagesByRef.get(k);
     if (list) list.push(p);
-    else pagesByRef.set(p.orderRef, [p]);
+    else pagesByRef.set(k, [p]);
   }
   const lotFor = (p: (typeof analysis.pages)[number]) => {
-    const group = p.orderRef ? pagesByRef.get(p.orderRef) : undefined;
+    const k = refKey(p);
+    const group = k ? pagesByRef.get(k) : undefined;
     if (!group || group.length < 2) return lotInfo(p.items);
     const all = lotInfo(group.flatMap((g) => g.items));
     return { ...all, lotKey: null, itemCount: Math.max(2, all.itemCount) };
@@ -116,6 +120,7 @@ export async function processAnalyze(fileId: string, isFinalAttempt: boolean) {
         descriptionKey: descriptionSortKey(p.description),
         ...lotFor(p), // lote para a máquina de embalar
         orderRef: p.orderRef,
+        docType: p.docType,
         shipmentKey: shipmentKey(p.marketplace, p),
         fingerprint: p.fingerprint,
         thumbnailKey: thumbKeys.get(p.index) ?? null,

@@ -58,8 +58,24 @@ export const POST = route(async (req, { params }: IdParams) => {
   // A escolha de lotes vale só para esta impressão (não fica salva no lote).
   const settings = normalizeSettings({ ...normalizeSettings(batch.settings), lotKeys: undefined, ...(body.settings ?? {}) });
   const { lotKeys: _chosen, ...batchSettings } = settings;
-  const included = await db.label.count({ where: { ...baseWhere, excluded: false } });
-  if (!included) throw new ApiError(400, "Nenhuma etiqueta selecionada para gerar o PDF.");
+  const docFilter = settings.docFilter;
+  const docWhere =
+    !lotKeys || docFilter === "ALL"
+      ? {}
+      : docFilter === "LABEL"
+        ? { docType: "LABEL" }
+        : { OR: [{ docType: null }, { docType: { not: "LABEL" } }] };
+  const included = await db.label.count({ where: { AND: [{ ...baseWhere, excluded: false }, docWhere] } });
+  if (!included) {
+    throw new ApiError(
+      400,
+      docFilter === "LABEL"
+        ? "Nenhuma etiqueta de envio nesses lotes. Envie o PDF de etiquetas ou escolha imprimir o DANFE/declaração."
+        : docFilter === "DOC"
+          ? "Nenhum DANFE ou declaração nesses lotes. Envie o PDF de DANFE/declaração ou escolha imprimir as etiquetas."
+          : "Nenhuma etiqueta selecionada para gerar o PDF.",
+    );
+  }
 
   const job = await db.$transaction(async (tx) => {
     if (pendingDuplicates) {

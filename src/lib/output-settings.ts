@@ -49,6 +49,8 @@ export const outputSettingsSchema = z.object({
   lotKeys: z.array(z.string().max(400)).max(5000).optional(),
   /** Folha de separação no início de cada lote (produto, tamanho e total). */
   lotSeparators: z.boolean().default(true),
+  /** Impressão em massa: tudo intercalado (etiqueta + DANFE/declaração), só etiquetas ou só documentos. */
+  docFilter: z.enum(["ALL", "LABEL", "DOC"]).default("ALL"),
 });
 
 export type OutputSettings = z.infer<typeof outputSettingsSchema>;
@@ -76,5 +78,6 @@ export function describeSettings(s: OutputSettings) {
   }
   if (s.groupByMarketplace) parts.push("separado por marketplace");
   if (s.lotKeys) parts.push(s.lotKeys.length === 1 ? "1 lote" : `${s.lotKeys.length} lotes`);
+  if (s.lotKeys && s.docFilter !== "ALL") parts.push(s.docFilter === "LABEL" ? "só etiquetas" : "só DANFE/declaração");
   return parts.join(" · ");
 }

@@ -77,14 +77,66 @@ export interface LotLabel {
   id: string;
   lotKey: string | null;
   excluded: boolean;
+  /** Código do pedido (UP): etiqueta + DANFE do mesmo pedido contam como um pedido. */
+  orderRef?: string | null;
+  docType?: string | null;
+  pageIndex?: number;
 }
 
 export interface Lot<T extends LotLabel> {
   key: string;
   labels: T[];
+  /** Pedidos distintos no lote (páginas do mesmo pedido contam uma vez). */
+  orders: number;
 }
 
-/** Agrupa as etiquetas em lotes: maiores primeiro, pedidos mistos por último. */
+/** Identificador do pedido de uma página (código UP, ou a própria página). */
+export const orderOf = (l: LotLabel) => l.orderRef ?? l.id;
+
+/** Quantos pedidos distintos há nas páginas. */
+export function countOrders(labels: LotLabel[]) {
+  return new Set(labels.map(orderOf)).size;
+}
+
+/** O que imprimir: tudo intercalado, só etiquetas ou só DANFE/declaração. */
+export type DocFilter = "ALL" | "LABEL" | "DOC";
+
+export function matchesDocFilter(l: { docType?: string | null }, filter: DocFilter) {
+  if (filter === "ALL") return true;
+  if (filter === "LABEL") return l.docType === "LABEL";
+  return l.docType !== "LABEL"; // DANFE, declaração (ou páginas antigas sem tipo)
+}
+
+const DOC_RANK: Record<string, number> = { LABEL: 0, DANFE: 1, DECLARATION: 2 };
+
+/**
+ * Ordena as páginas de um lote para imprimir: pedido por pedido (na ordem em
+ * que aparecem), e dentro de cada pedido a etiqueta primeiro, depois o DANFE e
+ * a declaração.
+ */
+export function interleaveOrders<T extends LotLabel>(labels: T[]): T[] {
+  const orders = new Map<string, T[]>();
+  // Posição de cada pedido: a do primeiro DANFE/declaração (ou da primeira página,
+  // se o pedido só tiver etiqueta). Assim "só etiquetas" e "só DANFE" saem na
+  // mesma sequência e batem uma com a outra.
+  const rank = new Map<string, number>();
+  labels.forEach((l, i) => {
+    const k = orderOf(l);
+    const list = orders.get(k);
+    if (list) list.push(l);
+    else orders.set(k, [l]);
+    if (l.docType !== "LABEL" && !rank.has(`doc:${k}`)) rank.set(`doc:${k}`, i);
+    if (!rank.has(`any:${k}`)) rank.set(`any:${k}`, i);
+  });
+  const pos = (k: string) => rank.get(`doc:${k}`) ?? rank.get(`any:${k}`)!;
+  return [...orders.entries()].sort((a, b) => pos(a[0]) - pos(b[0])).map(([, pages]) => pages).flatMap((pages) =>
+    [...pages].sort(
+      (a, b) => (DOC_RANK[a.docType ?? "DANFE"] ?? 1) - (DOC_RANK[b.docType ?? "DANFE"] ?? 1) || (a.pageIndex ?? 0) - (b.pageIndex ?? 0),
+    ),
+  );
+}
+
+/** Agrupa as etiquetas em lotes: mais pedidos primeiro, pedidos mistos por último. */
 export function groupLots<T extends LotLabel>(labels: T[]): Lot<T>[] {
   const map = new Map<string, T[]>();
   for (const l of labels) {
@@ -94,10 +146,10 @@ export function groupLots<T extends LotLabel>(labels: T[]): Lot<T>[] {
     else map.set(key, [l]);
   }
   return [...map.entries()]
-    .map(([key, list]) => ({ key, labels: list }))
+    .map(([key, list]) => ({ key, labels: list, orders: countOrders(list) }))
     .sort((a, b) => {
       if (a.key === MIXED_LOT) return 1;
       if (b.key === MIXED_LOT) return -1;
-      return b.labels.length - a.labels.length || a.key.localeCompare(b.key);
+      return b.orders - a.orders || a.key.localeCompare(b.key);
     });
 }

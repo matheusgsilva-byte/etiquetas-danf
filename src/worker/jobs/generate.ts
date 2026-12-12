@@ -12,7 +12,7 @@ import { audit } from "../../lib/audit";
 import { recordPrintedKeys } from "../../lib/batch-service";
 import { db } from "../../lib/db";
 import { groupByMarketplace, sortLabels } from "../../lib/labels";
-import { groupLots, MIXED_LOT } from "../../lib/lots";
+import { groupLots, interleaveOrders, matchesDocFilter, MIXED_LOT } from "../../lib/lots";
 import { marketplaceName } from "../../lib/marketplaces";
 import { normalizeSettings } from "../../lib/output-settings";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -56,12 +56,15 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     });
     const lotFilter = settings.lotKeys ? new Set(settings.lotKeys) : null;
     // Impressão em massa: só as etiquetas dos lotes escolhidos.
-    const included = labels.filter((l) => !l.excluded && (!lotFilter || lotFilter.has(l.lotKey ?? MIXED_LOT)));
+    // Lotes escolhidos com todas as páginas (para a ordem dos pedidos ser a mesma em
+    // qualquer opção); depois só o tipo de documento pedido.
+    const inLots = labels.filter((l) => !l.excluded && (!lotFilter || lotFilter.has(l.lotKey ?? MIXED_LOT)));
+    const included = lotFilter ? inLots.filter((l) => matchesDocFilter(l, settings.docFilter)) : inLots;
     const discarded = lotFilter ? labels.filter((l) => l.excluded).length : labels.length - included.length;
     if (included.length === 0) throw new Error("Nenhuma etiqueta selecionada para gerar o PDF.");
 
     const ordered = sortLabels(
-      included.map((l) => ({
+      inLots.map((l) => ({
         ...l,
         fileName: l.file.originalName,
         uploadIndex: l.file.uploadIndex,
@@ -83,7 +86,8 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     let entries: ComposeEntry[];
     if (lotFilter) {
       entries = groupLots(ordered).flatMap((lot) => {
-        const first = lot.labels[0];
+        // Informações do produto vêm do DANFE/declaração quando houver.
+        const first = lot.labels.find((l) => l.docType !== "LABEL") ?? lot.labels[0];
         const stores = [...new Set(lot.labels.map((l) => l.store).filter(Boolean))].join(", ");
         const mixed = lot.key === MIXED_LOT;
         const separator: ComposeEntry = {
@@ -91,7 +95,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
           title: mixed ? "Pedidos com itens diferentes (embalar manualmente)" : (first.description ?? first.sku ?? "Produto"),
           subtitle: `LabelHub - ${job.batch.name}`,
           lot: {
-            count: lot.labels.length,
+            count: lot.orders,
             lines: mixed
               ? ["Cada pedido deste grupo tem mais de um produto ou não teve a tabela de itens lida."]
               : [
@@ -102,7 +106,9 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
                 ].filter(Boolean),
           },
         };
-        return [...(settings.lotSeparators ? [separator] : []), ...lot.labels.map(toEntry)];
+        const pages = interleaveOrders(lot.labels).filter((l) => matchesDocFilter(l, settings.docFilter));
+        if (!pages.length) return [];
+        return [...(settings.lotSeparators ? [separator] : []), ...pages.map(toEntry)];
       });
     } else if (settings.groupByMarketplace) {
       entries = groupByMarketplace(ordered).flatMap((g) => [

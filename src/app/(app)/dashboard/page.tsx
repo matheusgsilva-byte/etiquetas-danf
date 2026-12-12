@@ -67,7 +67,7 @@ function MachinePanel({ mass }: { mass: MassSummary }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <TodayFigure label="Pedidos a imprimir" value={mass.pendingOrders} note={mass.pendingManual ? `${formatNumber(mass.pendingManual)} para embalar manualmente` : "na fila da máquina"} />
         <TodayFigure label="Lotes a imprimir" value={mass.pendingLots} note="produtos iguais agrupados" />
-        <TodayFigure label="Pedidos impressos hoje" value={mass.printedToday} note="pela impressão em massa" />
+        <TodayFigure label="Páginas impressas hoje" value={mass.printedToday} note="pela impressão em massa" />
         <TodayFigure label="Lotes impressos hoje" value={mass.lotsPrintedToday} note="enviados para a máquina" />
       </div>
 

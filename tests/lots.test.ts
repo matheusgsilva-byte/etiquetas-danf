@@ -102,3 +102,35 @@ describe("Pedidos com várias páginas", () => {
     assert.deepEqual(sortLabels(two, "DESCRIPTION").map((l) => l.id), ["p1", "p2"]);
   });
 });
+
+import { detectDuplicates } from "../src/lib/duplicates";
+import { interleaveOrders } from "../src/lib/lots";
+
+describe("Etiqueta + DANFE do mesmo pedido", () => {
+  const files = [{ id: "e", sha256: "1", uploadIndex: 1 }, { id: "d", sha256: "2", uploadIndex: 2 }];
+  const K = "nfe:35261045407157000174550090004317861395110725";
+  const labels = [
+    { id: "e1", fileId: "e", pageIndex: 0, fingerprint: "a", shipmentKey: K, blank: false, docType: "LABEL", orderRef: "UP1" },
+    { id: "d1", fileId: "d", pageIndex: 0, fingerprint: "b", shipmentKey: K, blank: false, docType: "DANFE", orderRef: "UP1" },
+    { id: "e2", fileId: "e", pageIndex: 1, fingerprint: "c", shipmentKey: null, blank: false, docType: "LABEL", orderRef: "UP2" },
+    { id: "d2", fileId: "d", pageIndex: 1, fingerprint: "d", shipmentKey: "nfe:x", blank: false, docType: "DANFE", orderRef: "UP2" },
+  ];
+  it("a etiqueta e o DANFE com a mesma chave não são repetidos", () => {
+    assert.equal(detectDuplicates(files, labels, new Map()).labels.size, 0);
+  });
+  it("pedido já impresso marca a etiqueta junto com o DANFE", () => {
+    const r = detectDuplicates(files, labels, new Map([["nfe:x", "DANFE já impressa"]]));
+    assert.equal(r.labels.get("d2")?.type, "HISTORY");
+    assert.equal(r.labels.get("e2")?.type, "HISTORY");
+    assert.equal(r.labels.has("e1"), false);
+  });
+  it("intercala etiqueta e DANFE, na ordem dos DANFEs", () => {
+    const pages = [
+      { id: "eB", lotKey: "L", excluded: false, orderRef: "B", docType: "LABEL", pageIndex: 0 },
+      { id: "eA", lotKey: "L", excluded: false, orderRef: "A", docType: "LABEL", pageIndex: 1 },
+      { id: "dA", lotKey: "L", excluded: false, orderRef: "A", docType: "DANFE", pageIndex: 0 },
+      { id: "dB", lotKey: "L", excluded: false, orderRef: "B", docType: "DANFE", pageIndex: 1 },
+    ];
+    assert.deepEqual(interleaveOrders(pages).map((p) => p.id), ["eA", "dA", "eB", "dB"]);
+  });
+});

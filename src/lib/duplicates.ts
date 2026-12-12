@@ -26,6 +26,10 @@ export interface DupLabel {
   fingerprint: string | null;
   shipmentKey: string | null;
   blank: boolean;
+  /** Etiqueta e DANFE do mesmo pedido têm a mesma chave: só repete dentro do mesmo tipo. */
+  docType?: string | null;
+  /** Código do pedido (UP): "já impresso" vale para todas as páginas do pedido. */
+  orderRef?: string | null;
 }
 
 export interface DupResult {
@@ -77,7 +81,8 @@ export function detectDuplicates(
       seenFingerprint.set(l.fingerprint, l.id);
     }
     if (l.shipmentKey) {
-      const first = seenShipment.get(l.shipmentKey);
+      const seenKey = `${l.shipmentKey}|${l.docType ?? ""}`;
+      const first = seenShipment.get(seenKey);
       if (first) {
         result.labels.set(l.id, {
           type: "SHIPMENT",
@@ -86,11 +91,26 @@ export function detectDuplicates(
         });
         continue;
       }
-      seenShipment.set(l.shipmentKey, l.id);
+      seenShipment.set(seenKey, l.id);
       if (historyKeys.has(l.shipmentKey)) {
         const note = historyKeys instanceof Map ? historyKeys.get(l.shipmentKey) : undefined;
         result.labels.set(l.id, { type: "HISTORY", duplicateOfId: null, ...(note ? { note } : {}) });
       }
+    }
+  }
+
+  // Pedido já impresso: a etiqueta e o DANFE/declaração do mesmo pedido saem juntos
+  // do PDF — marca também as páginas companheiras que não têm a chave da nota.
+  const historyByOrder = new Map<string, { type: DuplicateType; duplicateOfId: string | null; note?: string }>();
+  for (const l of sorted) {
+    const r = result.labels.get(l.id);
+    if (l.orderRef && r?.type === "HISTORY" && !historyByOrder.has(l.orderRef)) historyByOrder.set(l.orderRef, r);
+  }
+  if (historyByOrder.size) {
+    for (const l of sorted) {
+      if (!l.orderRef || result.labels.has(l.id)) continue;
+      const r = historyByOrder.get(l.orderRef);
+      if (r) result.labels.set(l.id, r);
     }
   }
   return result;

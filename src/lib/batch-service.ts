@@ -50,6 +50,7 @@ export async function recomputeDuplicates(batchId: string) {
   await db.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${batchId}))`;
+      await linkOrderPages(tx, batchId);
       const batch = await tx.batch.findUnique({ where: { id: batchId }, select: { orgId: true } });
       if (!batch) return;
 
@@ -71,6 +72,8 @@ export async function recomputeDuplicates(batchId: string) {
           duplicateDecision: true,
           duplicateNote: true,
           excluded: true,
+          docType: true,
+          orderRef: true,
         },
       });
 
@@ -163,3 +166,60 @@ export async function refreshBatchStatus(batchId: string) {
 
 /** Status em que o lote aceita alterações (upload, ordem, decisões). */
 export const EDITABLE_BATCH_STATUSES = ["DRAFT", "ANALYZING", "READY", "COMPLETED", "FAILED"] as const;
+
+/**
+ * Etiqueta de envio + DANFE/declaração do mesmo pedido (mesmo código UP),
+ * mesmo vindo de PDFs diferentes: a etiqueta não tem a tabela de produtos,
+ * então recebe o produto, a variação, a quantidade e o lote do documento do
+ * pedido. Assim os dois entram no mesmo lote da impressão em massa.
+ */
+async function linkOrderPages(tx: Prisma.TransactionClient, batchId: string) {
+  const pages = await tx.label.findMany({
+    where: { batchId, orderRef: { not: null }, file: { status: "READY" } },
+    select: {
+      id: true,
+      orderRef: true,
+      docType: true,
+      pageIndex: true,
+      lotKey: true,
+      description: true,
+      descriptionKey: true,
+      sku: true,
+      skuKey: true,
+      variation: true,
+      quantity: true,
+      store: true,
+      itemCount: true,
+    },
+  });
+  const byOrder = new Map<string, typeof pages>();
+  for (const p of pages) {
+    const list = byOrder.get(p.orderRef!);
+    if (list) list.push(p);
+    else byOrder.set(p.orderRef!, [p]);
+  }
+  for (const group of byOrder.values()) {
+    const shipping = group.filter((p) => p.docType === "LABEL");
+    const docs = group.filter((p) => p.docType === "DANFE" || p.docType === "DECLARATION");
+    if (!shipping.length || !docs.length) continue;
+    // DANFE tem prioridade sobre a declaração; a primeira página traz a tabela.
+    const source = [...docs].sort((a, b) => Number(a.docType !== "DANFE") - Number(b.docType !== "DANFE") || a.pageIndex - b.pageIndex)[0];
+    const lotKeys = new Set(docs.map((d) => d.lotKey));
+    const lotKey = lotKeys.size === 1 ? source.lotKey : null;
+    const info = {
+      lotKey,
+      description: source.description,
+      descriptionKey: source.descriptionKey,
+      sku: source.sku,
+      skuKey: source.skuKey,
+      variation: source.variation,
+      quantity: source.quantity,
+      store: source.store,
+      itemCount: source.itemCount,
+    };
+    const stale = shipping.filter((p) => (Object.keys(info) as (keyof typeof info)[]).some((k) => p[k] !== info[k]));
+    if (stale.length) {
+      await tx.label.updateMany({ where: { id: { in: stale.map((p) => p.id) } }, data: info });
+    }
+  }
+}

@@ -3,7 +3,7 @@
  * máquina de embalar, o que já saiu hoje e os próximos lotes da fila.
  */
 import { db } from "./db";
-import { groupLots, MIXED_LOT } from "./lots";
+import { countOrders, groupLots, MIXED_LOT } from "./lots";
 import { normalizeSettings } from "./output-settings";
 
 /** Impressões em massa consideradas "abertas": atualizadas nos últimos dias. */
@@ -47,7 +47,7 @@ export async function massSummary(orgId: string, startOfToday: Date) {
         jobs: { where: { status: "COMPLETED" }, select: { settings: true } },
         labels: {
           where: { excluded: false, file: { status: "READY" } },
-          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true },
+          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true, orderRef: true, docType: true },
         },
       },
     }),
@@ -66,16 +66,16 @@ export async function massSummary(orgId: string, startOfToday: Date) {
     let lotsPrinted = 0;
     for (const lot of lots) {
       if (printedKeys.has(lot.key)) {
-        printed += lot.labels.length;
+        printed += lot.orders;
         lotsPrinted++;
         continue;
       }
-      const first = lot.labels[0];
+      const first = lot.labels.find((l) => l.docType !== "LABEL") ?? lot.labels[0];
       pending.push({
         batchId: b.id,
         batchName: b.name,
         key: lot.key,
-        count: lot.labels.length,
+        count: lot.orders,
         description: first.description,
         sku: first.sku,
         variation: first.variation,
@@ -87,7 +87,7 @@ export async function massSummary(orgId: string, startOfToday: Date) {
       id: b.id,
       name: b.name,
       updatedAt: b.updatedAt,
-      orders: b.labels.length,
+      orders: countOrders(b.labels),
       printed,
       lots: lots.length,
       lotsPrinted,

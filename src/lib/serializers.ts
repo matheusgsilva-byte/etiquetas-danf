@@ -83,6 +83,7 @@ export function serializeLabel(l: Label, file: SourceFile) {
     store: l.store ?? null,
     lotKey: l.lotKey ?? null,
     orderRef: l.orderRef ?? null,
+    docType: (l.docType ?? null) as "LABEL" | "DANFE" | "DECLARATION" | null,
     thumbnailUrl: l.thumbnailKey ? `/api/labels/${l.id}/thumbnail` : null,
   };
 }

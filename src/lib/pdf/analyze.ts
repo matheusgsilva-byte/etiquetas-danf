@@ -17,6 +17,15 @@ import { openWithPdfJs } from "./pdfjs";
 import type { Box } from "./layout";
 import { extractDescription, extractItems, extractSku, type LabelItem, type TextItem } from "./sku";
 
+export type DocType = "LABEL" | "DANFE" | "DECLARATION";
+
+/** Identifica o tipo do documento pelo texto da página. */
+export function detectDocType(text: string): DocType {
+  if (/DECLARA[ÇC][ÃA]O\s+DE\s+CONTE[ÚU]DO/i.test(text)) return "DECLARATION";
+  if (/\bDANFE\b/i.test(text)) return "DANFE";
+  return "LABEL";
+}
+
 export interface PageAnalysis {
   index: number;
   /** Dimensões exibidas (já considerando a rotação da página), em pontos. */
@@ -41,6 +50,8 @@ export interface PageAnalysis {
   items: LabelItem[];
   /** Código do pedido na UpSeller impresso no topo ("UP19FGF57616"); repete nas páginas de continuação. */
   orderRef: string | null;
+  /** Tipo do documento: etiqueta de envio, DANFE ou declaração de conteúdo. */
+  docType: DocType;
   fingerprint: string | null;
   thumbnail: Buffer | null;
   blank: boolean;
@@ -259,6 +270,7 @@ async function analyzeLoaded(
         description: extractDescription(positioned, text),
         items: extractItems(positioned),
         orderRef: text.match(/\b(UP[0-9A-Z]{8,16})\b/)?.[1] ?? null,
+        docType: detectDocType(text),
         fingerprint,
         thumbnail: rendered?.thumbnail ?? null,
         blank: rendered?.blank ?? false,
