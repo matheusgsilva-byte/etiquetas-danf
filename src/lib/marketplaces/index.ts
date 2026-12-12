@@ -169,8 +169,11 @@ export function detectMarketplace(text: string, filename = ""): DetectionResult 
 
 function firstCapture(text: string, patterns: RegExp[]): string | null {
   for (const p of patterns) {
-    const m = text.match(p);
-    if (m && m[1]) return m[1].toUpperCase();
+    // Nº de pedido/rastreio sempre tem algarismos: "Pedido criado em" não vira o pedido "CRIADO".
+    const global = new RegExp(p.source, p.flags.includes("g") ? p.flags : `${p.flags}g`);
+    for (const m of text.matchAll(global)) {
+      if (m[1] && /\d/.test(m[1])) return m[1].toUpperCase();
+    }
   }
   return null;
 }

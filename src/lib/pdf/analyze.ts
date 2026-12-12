@@ -22,6 +22,9 @@ export type DocType = "LABEL" | "DANFE" | "DECLARATION";
 /** Identifica o tipo do documento pelo texto da página. */
 export function detectDocType(text: string): DocType {
   if (/DECLARA[ÇC][ÃA]O\s+DE\s+CONTE[ÚU]DO/i.test(text)) return "DECLARATION";
+  // Etiquetas de envio: remetente (Correios, J&T, Shopee...), "Despachar" (Mercado
+  // Livre) ou a etiqueta que já traz o DANFE simplificado embutido (J&T/Kwai).
+  if (/REMETENTE|DESPACHAR|DANFE\s+SIMPLIFICAD[OA]\s*[-–]\s*ETIQUETA/i.test(text)) return "LABEL";
   if (/\bDANFE\b/i.test(text)) return "DANFE";
   return "LABEL";
 }
@@ -292,6 +295,22 @@ async function analyzeLoaded(
     if (p.marketplace === "outros" && fallback !== "outros") {
       p.marketplace = fallback;
       p.confidence = "baixa";
+    }
+  }
+
+  // Continuação do DANFE (o resto da tabela, sem o cabeçalho "DANFE"): mesma
+  // página de pedido que a anterior e sem sinais de etiqueta de envio.
+  for (let i = 1; i < pages.length; i++) {
+    const p = pages[i];
+    const prev = pages[i - 1];
+    if (
+      p.docType === "LABEL" &&
+      p.orderRef &&
+      p.orderRef === prev.orderRef &&
+      prev.docType !== "LABEL" &&
+      !/REMETENTE|DESPACHAR|DESTINAT[ÁA]RIO/i.test(p.text)
+    ) {
+      p.docType = prev.docType;
     }
   }
 

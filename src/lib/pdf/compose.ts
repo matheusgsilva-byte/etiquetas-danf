@@ -99,7 +99,7 @@ function drawLotSeparator(page: PDFPage, font: PDFFont, bold: PDFFont, entry: Se
   y -= countSize * 0.75;
   page.drawText(count, { x: pad - 4, y, size: countSize, font: bold });
   y -= 22;
-  page.drawText(entry.lot.count === 1 ? "etiqueta neste lote" : "etiquetas neste lote", { x: pad, y, size: 13, font });
+  page.drawText(entry.lot.count === 1 ? "pedido neste lote" : "pedidos neste lote", { x: pad, y, size: 13, font });
 
   y -= 18;
   page.drawLine({ start: { x: pad, y }, end: { x: width - pad, y }, thickness: 1.5 });
