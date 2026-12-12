@@ -74,7 +74,9 @@ Aba própria (`/massa`) para imprimir em sequência os pedidos **idênticos**: u
 
 Expedição do dia (etiquetas lidas e impressas, DANFE repetidas barradas), números do período, gráfico diário, produtos que mais saem (por lote), pedidos por loja e últimos PDFs.
 
-**UpSeller (somente leitura):** seção "Vendas na UpSeller" com os últimos 7 dias (limite da UpSeller por consulta): faturamento e pedidos válidos com variação contra a semana anterior, ticket médio, cancelados, faturamento por dia, ranking das lojas e os 10 SKUs mais vendidos (com foto). As análises de vendas só existem pelo MCP da UpSeller (`https://openapi.upseller.com/mcp`); estoque, pedidos manuais e produtos pela API REST (`https://openapi.upseller.com/erp/...`). Variáveis no serviço web: `UPSELLER_CLIENT_ID`, `UPSELLER_API_TOKEN` e `UPSELLER_MCP_TOKEN` (UpSeller → Plataforma Aberta → API / MCP, conta principal). Respostas ficam 5 minutos em cache. Nenhuma ferramenta de criação é chamada. A API não oferece etiquetas, NF-e/DANFE nem declaração de conteúdo.
+**Máquina de embalar:** pedidos e lotes ainda a imprimir nas impressões em massa dos últimos 7 dias, pedidos e lotes impressos hoje, os próximos lotes da fila (maiores primeiro) e o andamento de cada impressão em massa aberta.
+
+**UpSeller:** a conexão (`src/lib/upseller.ts`, variáveis `UPSELLER_CLIENT_ID`, `UPSELLER_API_TOKEN`, `UPSELLER_MCP_TOKEN`) fica disponível para usos futuros (ex.: estoque por SKU nos lotes); o Painel não mostra dados financeiros.
 
 ## Duplicidades
 

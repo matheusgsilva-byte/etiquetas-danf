@@ -1,6 +1,7 @@
 import { json, requireSession, route } from "@/lib/api";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
+import { massSummary } from "@/lib/mass-summary";
 import { getUsage } from "@/lib/usage";
 
 /** Indicadores do painel. ?days=7|30|90 (padrão 30). */
@@ -32,7 +33,7 @@ export const GET = route(async (req) => {
   // Expedição de hoje (fuso de São Paulo) e produtos/lojas do período.
   const todayKey = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const startOfToday = new Date(`${todayKey}T00:00:00-03:00`);
-  const [labelsToday, printedTodayJobs, duplicatesBlocked, topProducts, byStoreRows, massOpen] = await Promise.all([
+  const [labelsToday, printedTodayJobs, duplicatesBlocked, topProducts, byStoreRows, massOpen, mass] = await Promise.all([
     db.label.count({ where: { batch: { orgId }, createdAt: { gte: startOfToday } } }),
     db.job.findMany({ where: { orgId, status: "COMPLETED", finishedAt: { gte: startOfToday } }, select: { labelsIncluded: true } }),
     db.label.count({ where: { batch: { orgId }, createdAt: { gte: since }, duplicateType: { not: null }, excluded: true } }),
@@ -47,6 +48,7 @@ export const GET = route(async (req) => {
       _count: true,
     }),
     db.batch.count({ where: { orgId, kind: "MASS", status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
+    massSummary(orgId, startOfToday),
   ]);
 
   const byMarketplace: Record<string, number> = {};
@@ -110,7 +112,6 @@ export const GET = route(async (req) => {
     byStore: byStoreRows
       .map((r) => ({ store: r.store ?? "Sem código", count: r._count }))
       .sort((a, b) => b.count - a.count),
-    // Vendas da UpSeller: só o proprietário vê.
-    canSeeSales: s.role === "OWNER",
+    mass,
   });
 });

@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Boxes, Download, Inbox, Layers } from "lucide-react";
 import { JobStatusBadge } from "@/components/badges";
-import { UpsellerSection } from "@/components/upseller-section";
-import { Alert, ButtonLink, Card, cx, EmptyState, ProgressBar, Spinner } from "@/components/ui";
+import { Alert, Badge, ButtonLink, Card, cx, EmptyState, ProgressBar, Spinner } from "@/components/ui";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatDuration, formatNumber, plural } from "@/lib/format";
 import type { JobDto } from "@/lib/serializers";
@@ -28,7 +27,112 @@ interface Dashboard {
   duplicatesBlocked: number;
   topProducts: { lotKey: string; count: number; description: string | null; variation: string | null; quantity: number | null }[];
   byStore: { store: string; count: number }[];
-  canSeeSales: boolean;
+  mass: MassSummary;
+}
+
+interface MassSummary {
+  pendingOrders: number;
+  pendingLots: number;
+  pendingManual: number;
+  printedToday: number;
+  lotsPrintedToday: number;
+  nextLots: {
+    batchId: string;
+    batchName: string;
+    key: string;
+    count: number;
+    description: string | null;
+    sku: string | null;
+    variation: string | null;
+    quantity: number | null;
+    mixed: boolean;
+  }[];
+  batches: { id: string; name: string; updatedAt: string; orders: number; printed: number; lots: number; lotsPrinted: number; generating: boolean }[];
+}
+
+/** Fila da máquina de embalar: o que falta imprimir e o que já saiu hoje. */
+function MachinePanel({ mass }: { mass: MassSummary }) {
+  return (
+    <section className="space-y-4" aria-label="Máquina de embalar">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Máquina de embalar</h2>
+          <p className="text-sm text-ink-soft">Impressões em massa dos últimos 7 dias</p>
+        </div>
+        <ButtonLink href="/massa" size="sm">
+          <Boxes className="size-4" aria-hidden /> Nova impressão em massa
+        </ButtonLink>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <TodayFigure label="Pedidos a imprimir" value={mass.pendingOrders} note={mass.pendingManual ? `${formatNumber(mass.pendingManual)} para embalar manualmente` : "na fila da máquina"} />
+        <TodayFigure label="Lotes a imprimir" value={mass.pendingLots} note="produtos iguais agrupados" />
+        <TodayFigure label="Pedidos impressos hoje" value={mass.printedToday} note="pela impressão em massa" />
+        <TodayFigure label="Lotes impressos hoje" value={mass.lotsPrintedToday} note="enviados para a máquina" />
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card title="Próximos lotes" description="Maiores primeiro: rendem mais na máquina" bodyClassName="px-5 py-1">
+          {mass.nextLots.length === 0 ? (
+            <EmptyState icon={<Boxes className="size-7" />} title="Nenhum lote esperando">
+              Envie os PDFs da UpSeller na Impressão em massa para montar a fila.
+            </EmptyState>
+          ) : (
+            <ol className="divide-y divide-line">
+              {mass.nextLots.map((l) => (
+                <li key={`${l.batchId}-${l.key}`}>
+                  <Link href={`/massa/${l.batchId}`} className="flex items-center gap-4 py-3 hover:opacity-90">
+                    <span className={cx("figure w-14 shrink-0 text-right text-3xl font-semibold", l.mixed ? "text-tape-ink" : "text-action")}>
+                      {formatNumber(l.count)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium" title={l.description ?? undefined}>
+                        {l.mixed ? "Pedidos com itens diferentes (manual)" : (l.description ?? l.sku ?? "Produto")}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        {!l.mixed && l.variation && <Badge tone="info">{l.variation}</Badge>}
+                        {!l.mixed && l.quantity != null && <Badge tone="neutral">{plural(l.quantity, "unidade", "unidades")}</Badge>}
+                        <span className="truncate text-xs text-ink-faint">{l.batchName}</span>
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+
+        <Card title="Em andamento" description="Quanto de cada impressão já saiu" bodyClassName="px-5 py-1">
+          {mass.batches.length === 0 ? (
+            <p className="py-4 text-sm text-ink-faint">Nenhuma impressão em massa com pedidos pendentes.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {mass.batches.map((b) => {
+                const pct = b.orders ? (b.printed / b.orders) * 100 : 0;
+                return (
+                  <li key={b.id}>
+                    <Link href={`/massa/${b.id}`} className="block py-3 hover:opacity-90">
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="truncate font-medium">{b.name}</span>
+                        <span className="figure shrink-0 font-semibold">{Math.round(pct)}%</span>
+                      </div>
+                      <div className="mt-1.5">
+                        <ProgressBar value={pct} tone={pct >= 100 ? "ok" : "action"} label={`Impresso de ${b.name}`} />
+                      </div>
+                      <p className="mt-1 text-xs text-ink-faint">
+                        {formatNumber(b.printed)} de {formatNumber(b.orders)} pedidos · {b.lotsPrinted} de {b.lots} lotes
+                        {b.generating && " · gerando PDF"}
+                      </p>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </section>
+  );
 }
 
 function TodayFigure({ label, value, note }: { label: string; value: number; note: string }) {
@@ -114,7 +218,7 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      {data?.canSeeSales && <UpsellerSection />}
+      {data && <MachinePanel mass={data.mass} />}
 
       <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
