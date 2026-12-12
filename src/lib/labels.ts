@@ -17,6 +17,9 @@ export interface SortableLabel {
   /** Chave de ordenação da descrição (ver descriptionSortKey). */
   descriptionKey?: string | null;
   importedAt: string | Date;
+  /** Arquivo de origem e código do pedido UpSeller: páginas do mesmo pedido ficam juntas. */
+  fileId?: string;
+  orderRef?: string | null;
 }
 
 const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
@@ -25,7 +28,46 @@ function byUpload(a: SortableLabel, b: SortableLabel) {
   return a.uploadIndex - b.uploadIndex || a.pageIndex - b.pageIndex;
 }
 
+/**
+ * Ordena as etiquetas. Fora da ordem personalizada, as páginas de um mesmo
+ * pedido (mesmo arquivo e mesmo código UP no topo — DANFE que continua na
+ * página seguinte) ficam sempre juntas, na ordem das páginas, no lugar da
+ * primeira que aparecer na ordenação.
+ */
 export function sortLabels<T extends SortableLabel>(labels: T[], mode: SortMode): T[] {
+  const sorted = sortRaw(labels, mode);
+  if (mode === "CUSTOM") return sorted;
+  return keepOrderPagesTogether(sorted);
+}
+
+function keepOrderPagesTogether<T extends SortableLabel>(sorted: T[]): T[] {
+  const groupKey = (l: T) => (l.orderRef && l.fileId ? `${l.fileId}|${l.orderRef}` : null);
+  const groups = new Map<string, T[]>();
+  for (const l of sorted) {
+    const k = groupKey(l);
+    if (!k) continue;
+    const g = groups.get(k);
+    if (g) g.push(l);
+    else groups.set(k, [l]);
+  }
+  if (![...groups.values()].some((g) => g.length > 1)) return sorted;
+  for (const g of groups.values()) g.sort(byUpload);
+  const out: T[] = [];
+  const emitted = new Set<string>();
+  for (const l of sorted) {
+    const k = groupKey(l);
+    const g = k ? groups.get(k) : undefined;
+    if (!g || g.length < 2) {
+      out.push(l);
+    } else if (!emitted.has(k!)) {
+      emitted.add(k!);
+      out.push(...g);
+    }
+  }
+  return out;
+}
+
+function sortRaw<T extends SortableLabel>(labels: T[], mode: SortMode): T[] {
   const list = [...labels];
   switch (mode) {
     case "CUSTOM":

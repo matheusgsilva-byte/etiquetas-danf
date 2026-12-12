@@ -39,6 +39,8 @@ export interface PageAnalysis {
   description: string | null;
   /** Itens da tabela da etiqueta (SKU, descrição, variação, quantidade). */
   items: LabelItem[];
+  /** Código do pedido na UpSeller impresso no topo ("UP19FGF57616"); repete nas páginas de continuação. */
+  orderRef: string | null;
   fingerprint: string | null;
   thumbnail: Buffer | null;
   blank: boolean;
@@ -256,6 +258,7 @@ async function analyzeLoaded(
         sku: extractSku(positioned, text),
         description: extractDescription(positioned, text),
         items: extractItems(positioned),
+        orderRef: text.match(/\b(UP[0-9A-Z]{8,16})\b/)?.[1] ?? null,
         fingerprint,
         thumbnail: rendered?.thumbnail ?? null,
         blank: rendered?.blank ?? false,

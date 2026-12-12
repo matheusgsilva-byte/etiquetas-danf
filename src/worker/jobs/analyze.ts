@@ -77,6 +77,23 @@ export async function processAnalyze(fileId: string, isFinalAttempt: boolean) {
     );
   }
 
+  // Pedidos com várias páginas (o mesmo código UP no topo): a tabela de itens
+  // continua na página seguinte. Os itens de todas as páginas valem para o
+  // pedido inteiro — e um pedido assim nunca é um lote de produtos iguais.
+  const pagesByRef = new Map<string, typeof analysis.pages>();
+  for (const p of analysis.pages) {
+    if (!p.orderRef) continue;
+    const list = pagesByRef.get(p.orderRef);
+    if (list) list.push(p);
+    else pagesByRef.set(p.orderRef, [p]);
+  }
+  const lotFor = (p: (typeof analysis.pages)[number]) => {
+    const group = p.orderRef ? pagesByRef.get(p.orderRef) : undefined;
+    if (!group || group.length < 2) return lotInfo(p.items);
+    const all = lotInfo(group.flatMap((g) => g.items));
+    return { ...all, lotKey: null, itemCount: Math.max(2, all.itemCount) };
+  };
+
   await db.$transaction([
     db.label.deleteMany({ where: { fileId } }),
     db.label.createMany({
@@ -97,7 +114,8 @@ export async function processAnalyze(fileId: string, isFinalAttempt: boolean) {
         skuKey: skuSortKey(p.sku),
         description: p.description,
         descriptionKey: descriptionSortKey(p.description),
-        ...lotInfo(p.items), // lote para a máquina de embalar
+        ...lotFor(p), // lote para a máquina de embalar
+        orderRef: p.orderRef,
         shipmentKey: shipmentKey(p.marketplace, p),
         fingerprint: p.fingerprint,
         thumbnailKey: thumbKeys.get(p.index) ?? null,

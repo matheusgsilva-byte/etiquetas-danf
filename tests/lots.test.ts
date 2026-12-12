@@ -78,3 +78,27 @@ describe("Lotes da impressão em massa", () => {
     );
   });
 });
+
+import { sortLabels } from "../src/lib/labels";
+
+describe("Pedidos com várias páginas", () => {
+  const base = { marketplace: "outros", fileName: "a.pdf", uploadIndex: 0, orderId: null, importedAt: new Date(0), fileId: "f1" };
+  const labels = [
+    { ...base, id: "p0", position: 0, pageIndex: 0, orderRef: "UP1", descriptionKey: "zeta", skuKey: "Z" },
+    { ...base, id: "p1", position: 1, pageIndex: 1, orderRef: "UP2", descriptionKey: "alfa", skuKey: "A" },
+    { ...base, id: "p2", position: 2, pageIndex: 2, orderRef: "UP2", descriptionKey: null, skuKey: null }, // continuação
+    { ...base, id: "p3", position: 3, pageIndex: 3, orderRef: "UP3", descriptionKey: "beta", skuKey: "B" },
+  ];
+  it("a continuação fica logo depois da primeira página em qualquer ordenação", () => {
+    assert.deepEqual(sortLabels(labels, "DESCRIPTION").map((l) => l.id), ["p1", "p2", "p3", "p0"]);
+    assert.deepEqual(sortLabels(labels, "SKU").map((l) => l.id), ["p1", "p2", "p3", "p0"]);
+  });
+  it("na ordem personalizada respeita o que foi arrastado", () => {
+    const custom = labels.map((l, i) => ({ ...l, position: [0, 3, 1, 2][i] }));
+    assert.deepEqual(sortLabels(custom, "CUSTOM").map((l) => l.id), ["p0", "p2", "p3", "p1"]);
+  });
+  it("mesmo código em arquivos diferentes não junta (é duplicidade, não continuação)", () => {
+    const two = [labels[1], { ...labels[2], fileId: "f2", uploadIndex: 1 }];
+    assert.deepEqual(sortLabels(two, "DESCRIPTION").map((l) => l.id), ["p1", "p2"]);
+  });
+});

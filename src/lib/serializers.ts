@@ -82,6 +82,7 @@ export function serializeLabel(l: Label, file: SourceFile) {
     itemCount: l.itemCount ?? null,
     store: l.store ?? null,
     lotKey: l.lotKey ?? null,
+    orderRef: l.orderRef ?? null,
     thumbnailUrl: l.thumbnailKey ? `/api/labels/${l.id}/thumbnail` : null,
   };
 }

@@ -239,6 +239,8 @@ model Label {
   store             String?
   /// Pedidos idênticos (um item, mesmo produto, variação e quantidade) têm a mesma chave.
   lotKey            String?
+  /// Código do pedido na UpSeller (topo da etiqueta); páginas de continuação repetem o mesmo código.
+  orderRef          String?
   createdAt         DateTime           @default(now())
   batch             Batch              @relation(fields: [batchId], references: [id], onDelete: Cascade)
   file              SourceFile         @relation(fields: [fileId], references: [id], onDelete: Cascade)
