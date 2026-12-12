@@ -112,6 +112,8 @@ export function readTableColumn(
 
   const rows: TextItem[][] = rowStarts.map(() => []);
   for (const it of inColumn) {
+    // Acima do primeiro item: é o resto do cabeçalho quebrado ("ão" de "Variação").
+    if (qtyHeader && it.y > rowStarts[0] + 1.5) continue;
     // Pertence ao último início de item que está na mesma altura ou acima dele.
     let idx = 0;
     for (let r = 0; r < rowStarts.length; r++) if (rowStarts[r] >= it.y - 1.5) idx = r;
@@ -149,7 +151,7 @@ export function skuSortKey(sku: string | null | undefined): string | null {
  */
 export function extractDescription(items: TextItem[], fullText: string): string | null {
   const values =
-    readColumn(items, (h) => h === "descricao" || h === "descricao do produto" || h === "produto" || h === "produtos") ??
+    readColumn(items, isDescriptionHeader) ??
     (() => {
       const m = fullText.match(/\b(?:Produto|Descri[çc][ãa]o)\s*:\s*(.{3,120}?)(?=\s+(?:SKU|Qtd|Quantidade|Varia[çc][ãa]o|Total|Pedido)\b|$)/i);
       return m ? [m[1].trim()] : null;
@@ -171,10 +173,11 @@ export interface LabelItem {
   quantity: number | null;
 }
 
+// Cabeçalhos podem quebrar em duas linhas na coluna estreita ("Variaç" / "ão"):
+// reconhece pelo começo da palavra.
 const isSkuHeader = (h: string) => h === "sku";
-const isDescriptionHeader = (h: string) =>
-  h === "descricao" || h === "descricao do produto" || h === "produto" || h === "produtos";
-const isVariationHeader = (h: string) => h === "variacao" || h === "variacoes" || h === "tamanho" || h === "cor/tamanho";
+const isDescriptionHeader = (h: string) => /^(descri|produto)/.test(h);
+const isVariationHeader = (h: string) => /^(variac|varia$|tamanho|cor\/tamanho)/.test(h);
 
 /**
  * Itens da tabela da etiqueta (SKU, descrição, variação e quantidade),
