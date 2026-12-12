@@ -113,7 +113,12 @@ function LotCard({
               ))}
             </div>
           )}
-          {!mixed && first.sku && <p className="mt-1.5 truncate text-xs text-ink-faint">SKU {first.sku}</p>}
+          {!mixed && first.sku && (
+            // SKU inteiro (o tamanho costuma estar no fim): até duas linhas.
+            <p className="mt-1.5 line-clamp-2 text-xs break-all text-ink-faint" title={first.sku}>
+              SKU {first.sku}
+            </p>
+          )}
         </div>
       </div>
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
