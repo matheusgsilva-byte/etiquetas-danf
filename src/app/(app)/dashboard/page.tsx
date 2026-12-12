@@ -226,7 +226,7 @@ export default function DashboardPage() {
           <p className="text-sm text-ink-soft">Etiquetas lidas e impressas pelo sistema</p>
         </div>
         <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Período">
-          {[7, 30, 90].map((d) => (
+          {[0, 7, 30, 90].map((d) => (
             <button
               key={d}
               type="button"
@@ -235,7 +235,7 @@ export default function DashboardPage() {
               onClick={() => setDays(d)}
               className={cx("h-8 rounded-md px-3", days === d ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
             >
-              {d} dias
+              {d === 0 ? "Hoje" : `${d} dias`}
             </button>
           ))}
         </div>
@@ -251,7 +251,11 @@ export default function DashboardPage() {
           <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Hoje">
             <TodayFigure label="Etiquetas lidas hoje" value={data.today.labels} note="dos PDFs enviados" />
             <TodayFigure label="Etiquetas impressas hoje" value={data.today.printed} note="em PDFs gerados" />
-            <TodayFigure label="DANFE repetidas barradas" value={data.duplicatesBlocked} note={`nos últimos ${data.days} dias`} />
+            <TodayFigure
+              label="DANFE repetidas barradas"
+              value={data.duplicatesBlocked}
+              note={data.days === 0 ? "hoje" : `nos últimos ${data.days} dias`}
+            />
           </section>
 
           <div className="glass grid grid-cols-2 divide-line rounded-xl border border-line sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
@@ -263,7 +267,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-            <Card title="Etiquetas impressas por dia">
+            <Card title={data.days === 0 ? "Etiquetas impressas hoje, por hora" : "Etiquetas impressas por dia"}>
               {data.totals.labelsPrinted === 0 ? (
                 <EmptyState icon={<Inbox className="size-7" />} title="Nenhum PDF gerado no período" />
               ) : (
@@ -275,9 +279,18 @@ export default function DashboardPage() {
                         style={{ height: d.labels ? `${Math.max(4, (d.labels / maxDaily) * 100)}%` : 2 }}
                       />
                       <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-xs whitespace-nowrap text-paper group-hover:block">
-                        {new Date(`${d.date}T12:00:00`).toLocaleDateString("pt-BR")}: {formatNumber(d.labels)}
+                        {data.days === 0 ? d.date : new Date(`${d.date}T12:00:00`).toLocaleDateString("pt-BR")}: {formatNumber(d.labels)}
                       </span>
                     </div>
+                  ))}
+                </div>
+              )}
+              {data.days === 0 && data.totals.labelsPrinted > 0 && (
+                <div className="mt-1.5 flex gap-[3px]" aria-hidden>
+                  {data.daily.map((d, i) => (
+                    <span key={d.date} className="flex-1 text-center text-[10px] text-ink-faint">
+                      {i % 3 === 0 || i === data.daily.length - 1 ? d.date : ""}
+                    </span>
                   ))}
                 </div>
               )}

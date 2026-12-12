@@ -4,12 +4,15 @@ import { serializeJob } from "@/lib/serializers";
 import { massSummary } from "@/lib/mass-summary";
 import { getUsage } from "@/lib/usage";
 
-/** Indicadores do painel. ?days=7|30|90 (padrão 30). */
+/** Indicadores do painel. ?days=0 (hoje)|7|30|90 (padrão 30). */
 export const GET = route(async (req) => {
   const s = await requireSession();
   const daysParam = Number(new URL(req.url).searchParams.get("days") ?? 30);
-  const days = [7, 30, 90].includes(daysParam) ? daysParam : 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const days = [0, 7, 30, 90].includes(daysParam) ? daysParam : 30;
+  // Dia de hoje no fuso de São Paulo.
+  const todayKey = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const startOfToday = new Date(`${todayKey}T00:00:00-03:00`);
+  const since = days === 0 ? startOfToday : new Date(Date.now() - days * 86_400_000);
   const orgId = s.org.id;
 
   const [filesImported, labelsIdentified, completedJobs, statusCounts, recent, active, usage] = await Promise.all([
@@ -31,8 +34,6 @@ export const GET = route(async (req) => {
   ]);
 
   // Expedição de hoje (fuso de São Paulo) e produtos/lojas do período.
-  const todayKey = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const startOfToday = new Date(`${todayKey}T00:00:00-03:00`);
   const [labelsToday, printedTodayJobs, duplicatesBlocked, topProducts, byStoreRows, massOpen, mass] = await Promise.all([
     db.label.count({ where: { batch: { orgId }, createdAt: { gte: startOfToday } } }),
     db.job.findMany({ where: { orgId, status: "COMPLETED", finishedAt: { gte: startOfToday } }, select: { labelsIncluded: true } }),
@@ -57,10 +58,16 @@ export const GET = route(async (req) => {
   let labelsDiscarded = 0;
   let durationSum = 0;
   let durationCount = 0;
+  // Gráfico: por dia, ou hora a hora quando o período é "hoje".
   const daily = new Map<string, number>();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86_400_000);
-    daily.set(d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }), 0);
+  const hourOf = (d: Date) => Number(d.toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false })) % 24;
+  if (days === 0) {
+    for (let h = 0; h <= hourOf(new Date()); h++) daily.set(`${String(h).padStart(2, "0")}h`, 0);
+  } else {
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86_400_000);
+      daily.set(d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }), 0);
+    }
   }
   for (const j of completedJobs) {
     pagesGenerated += j.pageCount ?? 0;
@@ -74,7 +81,10 @@ export const GET = route(async (req) => {
       byMarketplace[mp] = (byMarketplace[mp] ?? 0) + n;
     }
     if (j.finishedAt) {
-      const key = j.finishedAt.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+      const key =
+        days === 0
+          ? `${String(hourOf(j.finishedAt)).padStart(2, "0")}h`
+          : j.finishedAt.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
       if (daily.has(key)) daily.set(key, daily.get(key)! + j.labelsIncluded);
     }
   }
