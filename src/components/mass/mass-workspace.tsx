@@ -5,16 +5,37 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, ClientApiError, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
-import { countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
+import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
-import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Spinner, Toggle, useToast } from "../ui";
+import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
 import { Dropzone } from "../unify/dropzone";
 import { FilesTable } from "../unify/files-table";
 import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
 
 const UPLOAD_CONCURRENCY = 3;
 const MIN_SIZES = [1, 2, 5, 10, 20] as const;
+type SortBy = "SIZE" | "PRODUCT" | "VARIATION";
+
+/** Chave para comparar textos (sem acentos, espaços e maiúsculas). */
+const norm = (s: string | null | undefined) => (s ? compact(s) : "");
+
+/** Opções de um filtro: valor normalizado, texto exibido e total de pedidos. */
+function optionsOf(lots: LotView[], pick: (l: LotView) => (string | null | undefined)[]) {
+  const map = new Map<string, { label: string; orders: number }>();
+  for (const l of lots) {
+    for (const raw of new Set(pick(l))) {
+      if (!raw) continue;
+      const k = norm(raw);
+      const cur = map.get(k);
+      if (cur) cur.orders += l.orders;
+      else map.set(k, { label: raw, orders: l.orders });
+    }
+  }
+  return [...map.entries()]
+    .map(([value, o]) => ({ value, ...o }))
+    .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { numeric: true }));
+}
 type Show = "TODO" | "PRINTED" | "ALL";
 
 interface LotView {
@@ -179,6 +200,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [busyFiles, setBusyFiles] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [fProduct, setFProduct] = useState("");
+  const [fVariation, setFVariation] = useState("");
+  const [fStore, setFStore] = useState("");
+  const [fQty, setFQty] = useState("");
+  const [sortBy, setSortBy] = useState<SortBy>("SIZE");
   const [minSize, setMinSize] = useState<number>(1);
   const [show, setShow] = useState<Show>("TODO");
   const [separators, setSeparators] = useState(true);
@@ -350,15 +376,47 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     [labels, printedAt],
   );
 
+  // Opções dos filtros (lotes de produtos iguais; a variação depende do produto escolhido).
+  const productLots = lots.filter((l) => !l.mixed);
+  const productOptions = optionsOf(productLots, (l) => [l.first.description ?? l.first.sku]);
+  const variationOptions = optionsOf(
+    productLots.filter((l) => !fProduct || norm(l.first.description ?? l.first.sku) === fProduct),
+    (l) => [l.first.variation],
+  );
+  const storeOptions = optionsOf(productLots, (l) => l.stores);
+  const qtyOptions = optionsOf(productLots, (l) => [l.first.quantity != null ? String(l.first.quantity) : null]);
+  const filtersOn = !!(fProduct || fVariation || fStore || fQty || query.trim());
+  const clearFilters = () => {
+    setFProduct("");
+    setFVariation("");
+    setFStore("");
+    setFQty("");
+    setQuery("");
+  };
+
   const q = query.trim().toLowerCase();
-  const visible = lots.filter((l) => {
-    if (!l.mixed && l.orders < minSize) return false;
-    if (show === "TODO" && l.printedAt) return false;
-    if (show === "PRINTED" && !l.printedAt) return false;
-    if (!q) return true;
-    const f = l.first;
-    return [f.description, f.sku, f.variation, ...l.stores].some((t) => t?.toLowerCase().includes(q));
-  });
+  const visible = lots
+    .filter((l) => {
+      if (!l.mixed && l.orders < minSize) return false;
+      if (show === "TODO" && l.printedAt) return false;
+      if (show === "PRINTED" && !l.printedAt) return false;
+      const f = l.first;
+      const anySelect = fProduct || fVariation || fStore || fQty;
+      if (anySelect && l.mixed) return false;
+      if (fProduct && norm(f.description ?? f.sku) !== fProduct) return false;
+      if (fVariation && norm(f.variation) !== fVariation) return false;
+      if (fStore && !l.stores.some((st) => norm(st) === fStore)) return false;
+      if (fQty && String(f.quantity) !== fQty) return false;
+      if (!q) return true;
+      return [f.description, f.sku, f.variation, ...l.stores].some((t) => t?.toLowerCase().includes(q));
+    })
+    .sort((a, b) => {
+      if (a.mixed !== b.mixed) return a.mixed ? 1 : -1;
+      if (sortBy === "SIZE") return 0; // já vem do maior lote para o menor
+      const byProduct = (a.first.description ?? "").localeCompare(b.first.description ?? "", "pt-BR");
+      const byVariation = (a.first.variation ?? "").localeCompare(b.first.variation ?? "", "pt-BR", { numeric: true });
+      return sortBy === "PRODUCT" ? byProduct || byVariation || b.orders - a.orders : byVariation || byProduct || b.orders - a.orders;
+    });
 
   // O que dá para imprimir neste lote: só aparece a opção que existe nos PDFs enviados.
   const hasLabels = labels.some((l) => !l.excluded && l.docType === "LABEL");
@@ -578,6 +636,70 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 </div>
               </div>
 
+              {productLots.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+                  <label className="col-span-2 text-xs text-ink-faint md:col-span-3 xl:col-span-2">
+                    Produto
+                    <Select
+                      value={fProduct}
+                      onChange={(e) => {
+                        setFProduct(e.target.value);
+                        setFVariation("");
+                      }}
+                      className="mt-1 h-9 text-sm"
+                    >
+                      <option value="">Todos os produtos ({productOptions.length})</option>
+                      {productOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label.length > 70 ? `${o.label.slice(0, 70)}…` : o.label} · {o.orders}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="text-xs text-ink-faint">
+                    Variação
+                    <Select value={fVariation} onChange={(e) => setFVariation(e.target.value)} className="mt-1 h-9 text-sm">
+                      <option value="">Todas ({variationOptions.length})</option>
+                      {variationOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} · {o.orders}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="text-xs text-ink-faint">
+                    Loja
+                    <Select value={fStore} onChange={(e) => setFStore(e.target.value)} className="mt-1 h-9 text-sm">
+                      <option value="">Todas</option>
+                      {storeOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} · {o.orders}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="text-xs text-ink-faint">
+                    Unidades por pedido
+                    <Select value={fQty} onChange={(e) => setFQty(e.target.value)} className="mt-1 h-9 text-sm">
+                      <option value="">Todas</option>
+                      {qtyOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {plural(Number(o.label), "unidade", "unidades")} · {o.orders}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="text-xs text-ink-faint">
+                    Ordenar por
+                    <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} className="mt-1 h-9 text-sm">
+                      <option value="SIZE">Maior lote</option>
+                      <option value="PRODUCT">Produto A–Z</option>
+                      <option value="VARIATION">Variação A–Z</option>
+                    </Select>
+                  </label>
+                </div>
+              )}
+
               {labels.length === 0 ? (
                 <div className="glass rounded-xl border border-line">
                   <EmptyState icon={<PackageOpen className="size-8" />} title={analyzing || uploading ? "Lendo as etiquetas…" : "Nenhuma etiqueta ainda"}>
@@ -597,7 +719,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                         onClick={() => {
                           setShow("ALL");
                           setMinSize(1);
-                          setQuery("");
+                          clearFilters();
                         }}
                       >
                         Ver todos os lotes
@@ -608,8 +730,13 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               ) : (
                 <>
                   <div className="flex items-center justify-between text-sm text-ink-soft">
-                    <span>
+                    <span className="flex flex-wrap items-center gap-3">
                       {plural(visible.length, "lote", "lotes")} · {formatNumber(visible.reduce((a, l) => a + l.orders, 0))} pedidos
+                      {filtersOn && (
+                        <button type="button" className="text-action hover:underline" onClick={clearFilters}>
+                          Limpar filtros
+                        </button>
+                      )}
                     </span>
                     <button
                       type="button"
