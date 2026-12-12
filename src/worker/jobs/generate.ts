@@ -188,6 +188,10 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
         },
       });
       await tx.batch.update({ where: { id: job.batchId }, data: { status: "COMPLETED" } });
+      // Cada página guarda quando saiu: o "Impresso" dos lotes não depende do nome do lote.
+      for (let i = 0; i < included.length; i += 5000) {
+        await tx.label.updateMany({ where: { id: { in: included.slice(i, i + 5000).map((l) => l.id) } }, data: { printedAt: finishedAt } });
+      }
       // DANFEs impressas: a partir de agora, a mesma chave aparece como duplicada em qualquer lote.
       await recordPrintedKeys(tx, {
         orgId: job.orgId,

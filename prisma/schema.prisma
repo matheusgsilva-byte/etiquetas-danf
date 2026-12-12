@@ -243,6 +243,8 @@ model Label {
   orderRef          String?
   /// LABEL (etiqueta de envio), DANFE ou DECLARATION (declaração de conteúdo).
   docType           String?
+  /// Quando esta página saiu num PDF gerado (impressão em massa e unificador).
+  printedAt         DateTime?
   createdAt         DateTime           @default(now())
   batch             Batch              @relation(fields: [batchId], references: [id], onDelete: Cascade)
   file              SourceFile         @relation(fields: [fileId], references: [id], onDelete: Cascade)

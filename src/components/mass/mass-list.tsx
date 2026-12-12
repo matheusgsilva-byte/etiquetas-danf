@@ -6,7 +6,16 @@ import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Badge } from "../ui";
 
-type Item = { id: string; name: string; status: string; updatedAt: string; files: number; labels: number };
+type Item = {
+  id: string;
+  name: string;
+  status: string;
+  updatedAt: string;
+  files: number;
+  labels: number;
+  printedPages: number;
+  activePages: number;
+};
 
 /** Impressões em massa anteriores, para continuar imprimindo os lotes. */
 export function MassList() {
@@ -33,9 +42,16 @@ export function MassList() {
               </span>
               <span className="text-right">
                 <span className="figure block text-2xl font-semibold">{formatNumber(b.labels)}</span>
-                <Badge tone={b.status === "COMPLETED" ? "ok" : b.status === "FAILED" ? "danger" : "neutral"}>
-                  {b.status === "COMPLETED" ? "Impressa" : b.status === "GENERATING" ? "Gerando" : "Em andamento"}
-                </Badge>
+                <span className="block text-xs text-ink-faint">páginas</span>
+                {b.status === "GENERATING" ? (
+                  <Badge tone="info">Gerando</Badge>
+                ) : b.activePages && b.printedPages >= b.activePages ? (
+                  <Badge tone="ok">Toda impressa</Badge>
+                ) : (
+                  <Badge tone={b.printedPages ? "warn" : "neutral"}>
+                    {b.printedPages ? `${Math.round((b.printedPages / Math.max(1, b.activePages)) * 100)}% impressa` : "Não impressa"}
+                  </Badge>
+                )}
               </span>
             </Link>
           </li>

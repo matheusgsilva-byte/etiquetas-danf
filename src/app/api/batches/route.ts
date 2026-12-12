@@ -18,8 +18,29 @@ export const GET = route(async (req) => {
     take: 10,
     include: { _count: { select: { files: true, labels: true } } },
   });
+  // Impressão em massa: quantas páginas já saíram (a lista mostra o andamento real).
+  const printed =
+    kind === "MASS" && batches.length
+      ? await db.label.groupBy({
+          by: ["batchId"],
+          where: { batchId: { in: batches.map((b) => b.id) }, printedAt: { not: null }, excluded: false },
+          _count: true,
+        })
+      : [];
+  const active =
+    kind === "MASS" && batches.length
+      ? await db.label.groupBy({ by: ["batchId"], where: { batchId: { in: batches.map((b) => b.id) }, excluded: false }, _count: true })
+      : [];
+  const printedBy = new Map(printed.map((p) => [p.batchId, p._count]));
+  const activeBy = new Map(active.map((p) => [p.batchId, p._count]));
   return json({
-    batches: batches.map((b) => ({ ...serializeBatch(b), files: b._count.files, labels: b._count.labels })),
+    batches: batches.map((b) => ({
+      ...serializeBatch(b),
+      files: b._count.files,
+      labels: b._count.labels,
+      printedPages: printedBy.get(b.id) ?? 0,
+      activePages: activeBy.get(b.id) ?? b._count.labels,
+    })),
   });
 });
 

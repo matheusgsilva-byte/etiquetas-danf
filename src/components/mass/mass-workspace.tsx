@@ -38,7 +38,25 @@ function optionsOf(lots: LotView[], pick: (l: LotView) => (string | null | undef
 }
 type Show = "TODO" | "PRINTED" | "ALL";
 
+/** Impressão do lote pelas páginas: impresso quando todo pedido já saiu num PDF. */
+function printedInfo(labels: LabelDto[]) {
+  const byOrder = new Map<string, string | null>();
+  for (const l of labels) {
+    const k = l.orderRef ?? l.id;
+    const at = l.printedAt ? String(l.printedAt) : null;
+    const cur = byOrder.get(k);
+    if (cur === undefined || (at && (!cur || at > cur))) byOrder.set(k, at);
+  }
+  const dates = [...byOrder.values()];
+  const printedOrders = dates.filter(Boolean).length;
+  return {
+    printedOrders,
+    printedAt: printedOrders === dates.length && dates.length ? dates.sort().at(-1)! : null,
+  };
+}
+
 interface LotView {
+  printedOrders: number;
   key: string;
   labels: LabelDto[];
   orders: number;
@@ -146,6 +164,10 @@ function LotCard({
         {lot.printedAt ? (
           <span className="inline-flex items-center gap-1.5 text-sm text-ok">
             <CheckCircle2 className="size-4" aria-hidden /> Impresso {formatDateTime(lot.printedAt)}
+          </span>
+        ) : lot.printedOrders > 0 ? (
+          <span className="text-sm text-tape-ink">
+            {lot.printedOrders} de {lot.orders} impressos
           </span>
         ) : (
           <span className="text-sm text-ink-faint">Ainda não impresso</span>
@@ -349,16 +371,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   };
 
   // ------------------------------------------------------------------ lotes
-  const printedAt = useMemo(() => {
-    const map = new Map<string, string>();
-    // Mais antigos primeiro: a impressão mais recente prevalece.
-    for (const j of [...jobs].reverse()) {
-      if (j.status !== "COMPLETED" || !j.settings.lotKeys) continue;
-      for (const k of j.settings.lotKeys) map.set(k, String(j.finishedAt ?? j.queuedAt));
-    }
-    return map;
-  }, [jobs]);
-
   const lots: LotView[] = useMemo(
     () =>
       groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
@@ -371,9 +383,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         first: g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0],
         mixed: g.key === MIXED_LOT,
         stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
-        printedAt: printedAt.get(g.key) ?? null,
+        ...printedInfo(g.labels),
       })),
-    [labels, printedAt],
+    [labels],
   );
 
   // Opções dos filtros (lotes de produtos iguais; a variação depende do produto escolhido).
@@ -431,7 +443,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const realLots = lots.filter((l) => !l.mixed);
   const inBigLots = realLots.filter((l) => l.orders >= 5).reduce((a, l) => a + l.orders, 0);
   const mixedCount = lots.find((l) => l.mixed)?.orders ?? 0;
-  const printedOrders = lots.filter((l) => l.printedAt).reduce((a, l) => a + l.orders, 0);
+  const printedOrders = lots.reduce((a, l) => a + l.printedOrders, 0);
 
   const toggleSelect = (key: string, v: boolean) =>
     setSelected((s) => {

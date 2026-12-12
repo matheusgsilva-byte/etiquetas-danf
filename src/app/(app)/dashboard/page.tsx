@@ -323,7 +323,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <Card title="Etiquetas por loja" description="Pelo código no fim do SKU">
+            <Card title="Pedidos por loja" description="Pelo código no fim do SKU">
               {data.byStore.length === 0 ? (
                 <p className="text-sm text-ink-faint">Sem etiquetas no período.</p>
               ) : (

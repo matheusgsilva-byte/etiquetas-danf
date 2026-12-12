@@ -44,10 +44,9 @@ export async function massSummary(orgId: string, startOfToday: Date) {
         name: true,
         status: true,
         updatedAt: true,
-        jobs: { where: { status: "COMPLETED" }, select: { settings: true } },
         labels: {
           where: { excluded: false, file: { status: "READY" } },
-          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true, orderRef: true, docType: true },
+          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true, orderRef: true, docType: true, printedAt: true },
         },
       },
     }),
@@ -60,13 +59,14 @@ export async function massSummary(orgId: string, startOfToday: Date) {
   const progress: MassBatchProgress[] = [];
   const pending: PendingLot[] = [];
   for (const b of batches) {
-    const printedKeys = new Set(b.jobs.flatMap((j) => normalizeSettings(j.settings).lotKeys ?? []));
     const lots = groupLots(b.labels);
     let printed = 0;
     let lotsPrinted = 0;
     for (const lot of lots) {
-      if (printedKeys.has(lot.key)) {
-        printed += lot.orders;
+      // Pedido impresso: alguma página dele já saiu num PDF.
+      const printedOrders = new Set(lot.labels.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
+      printed += printedOrders.size;
+      if (printedOrders.size >= lot.orders) {
         lotsPrinted++;
         continue;
       }
@@ -75,7 +75,7 @@ export async function massSummary(orgId: string, startOfToday: Date) {
         batchId: b.id,
         batchName: b.name,
         key: lot.key,
-        count: lot.orders,
+        count: lot.orders - printedOrders.size,
         description: first.description,
         sku: first.sku,
         variation: first.variation,

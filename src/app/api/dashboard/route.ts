@@ -39,15 +39,15 @@ export const GET = route(async (req) => {
     db.job.findMany({ where: { orgId, status: "COMPLETED", finishedAt: { gte: startOfToday } }, select: { labelsIncluded: true } }),
     db.label.count({ where: { batch: { orgId }, createdAt: { gte: since }, duplicateType: { not: null }, excluded: true } }),
     db.$queryRaw<{ lotKey: string; n: bigint; description: string | null; variation: string | null; quantity: number | null }[]>`
-      SELECT l."lotKey", count(*) AS n, max(l."description") AS description, max(l."variation") AS variation, max(l."quantity") AS quantity
+      SELECT l."lotKey", count(DISTINCT coalesce(l."orderRef", l."id")) AS n, max(l."description") AS description, max(l."variation") AS variation, max(l."quantity") AS quantity
       FROM "Label" l JOIN "Batch" b ON b."id" = l."batchId"
       WHERE b."orgId" = ${orgId} AND l."createdAt" >= ${since} AND l."lotKey" IS NOT NULL AND l."excluded" = false
       GROUP BY l."lotKey" ORDER BY n DESC LIMIT 8`,
-    db.label.groupBy({
-      by: ["store"],
-      where: { batch: { orgId }, createdAt: { gte: since }, excluded: false },
-      _count: true,
-    }),
+    db.$queryRaw<{ store: string | null; n: bigint }[]>`
+      SELECT l."store", count(DISTINCT coalesce(l."orderRef", l."id")) AS n
+      FROM "Label" l JOIN "Batch" b ON b."id" = l."batchId"
+      WHERE b."orgId" = ${orgId} AND l."createdAt" >= ${since} AND l."excluded" = false
+      GROUP BY l."store"`,
     db.batch.count({ where: { orgId, kind: "MASS", status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
     massSummary(orgId, startOfToday),
   ]);
@@ -120,7 +120,7 @@ export const GET = route(async (req) => {
       quantity: p.quantity,
     })),
     byStore: byStoreRows
-      .map((r) => ({ store: r.store ?? "Sem código", count: r._count }))
+      .map((r) => ({ store: r.store ?? "Sem código", count: Number(r.n) }))
       .sort((a, b) => b.count - a.count),
     mass,
   });
