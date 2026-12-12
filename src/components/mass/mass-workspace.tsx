@@ -186,6 +186,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDup, setConfirmDup] = useState<{ message: string; keys: string[] } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
 
   const batchIdRef = useRef<string | null>(initialBatchId);
@@ -417,7 +418,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   }
 
   async function deleteBatch() {
-    if (!batchId) return;
+    if (!batchId || deleting) return;
+    setDeleting(true);
     try {
       await api(`/api/batches/${batchId}`, { method: "DELETE" });
       toast("Impressão em massa excluída.");
@@ -425,6 +427,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       router.refresh();
     } catch (err) {
       toast((err as Error).message, "danger");
+      setDeleting(false);
     }
   }
 
@@ -755,11 +758,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         title="Excluir impressão em massa"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
               Cancelar
             </Button>
-            <Button variant="danger" onClick={deleteBatch}>
-              Excluir definitivamente
+            <Button variant="danger" onClick={deleteBatch} loading={deleting}>
+              {deleting ? "Excluindo…" : "Excluir definitivamente"}
             </Button>
           </>
         }

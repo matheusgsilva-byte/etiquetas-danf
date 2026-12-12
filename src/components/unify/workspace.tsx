@@ -65,6 +65,7 @@ export function Workspace({
   const [generating, setGenerating] = useState(false);
   const [confirmDup, setConfirmDup] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editingName, setEditingName] = useState(false);
 
   const mutating = useRef(0);
@@ -304,7 +305,8 @@ export function Workspace({
   }
 
   async function deleteBatch() {
-    if (!batchId) return;
+    if (!batchId || deleting) return;
+    setDeleting(true);
     try {
       await api(`/api/batches/${batchId}`, { method: "DELETE" });
       toast("Unificação excluída.");
@@ -312,6 +314,7 @@ export function Workspace({
       router.refresh();
     } catch (err) {
       toast((err as Error).message, "danger");
+      setDeleting(false);
     }
   }
 
@@ -608,11 +611,11 @@ export function Workspace({
         title="Excluir unificação"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
               Cancelar
             </Button>
-            <Button variant="danger" onClick={deleteBatch}>
-              Excluir definitivamente
+            <Button variant="danger" onClick={deleteBatch} loading={deleting}>
+              {deleting ? "Excluindo…" : "Excluir definitivamente"}
             </Button>
           </>
         }

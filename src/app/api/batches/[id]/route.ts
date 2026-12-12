@@ -60,9 +60,17 @@ export const DELETE = route(async (_req, { params }: IdParams) => {
   const batch = await loadBatch(s.org.id, id);
   if (batch.status === "GENERATING") throw new ApiError(409, "Aguarde a geração terminar para excluir.");
   const jobs = await db.job.findMany({ where: { batchId: id, outputKey: { not: null } }, select: { outputKey: true } });
-  await storage().deletePrefix(keys.batchPrefix(s.org.id, id));
-  for (const j of jobs) await storage().delete(j.outputKey!);
+  // Some da tela na hora; os arquivos (PDFs enviados, uma miniatura por página e os
+  // PDFs gerados — milhares em lotes grandes) são apagados em segundo plano.
   await db.batch.delete({ where: { id } });
   await audit(s.org.id, s.user.id, "batch.deleted", id);
+  const prefix = keys.batchPrefix(s.org.id, id);
+  const outputs = jobs.map((j) => j.outputKey!);
+  void (async () => {
+    await storage().deletePrefix(prefix);
+    for (let i = 0; i < outputs.length; i += 10) {
+      await Promise.all(outputs.slice(i, i + 10).map((k) => storage().delete(k)));
+    }
+  })().catch((err) => console.error("[batch.delete] limpeza do armazenamento", id, err));
   return json({ ok: true });
 });
