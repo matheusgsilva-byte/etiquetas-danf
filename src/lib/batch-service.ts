@@ -4,6 +4,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { detectDuplicates, isNfeKey } from "./duplicates";
+import { mergeLotKeys } from "./lots";
 
 /** Janela em que uma remessa já impressa é considerada "repetida" (dias). */
 const HISTORY_WINDOW_DAYS = 60;
@@ -174,6 +175,7 @@ export const EDITABLE_BATCH_STATUSES = ["DRAFT", "ANALYZING", "READY", "COMPLETE
  * pedido. Assim os dois entram no mesmo lote da impressão em massa.
  */
 async function linkOrderPages(tx: Prisma.TransactionClient, batchId: string) {
+  await mergeLots(tx, batchId);
   const pages = await tx.label.findMany({
     where: { batchId, orderRef: { not: null }, file: { status: "READY" } },
     select: {
@@ -221,5 +223,27 @@ async function linkOrderPages(tx: Prisma.TransactionClient, batchId: string) {
     if (stale.length) {
       await tx.label.updateMany({ where: { id: { in: stale.map((p) => p.id) } }, data: info });
     }
+  }
+}
+
+/**
+ * Junta os lotes do mesmo produto no lote inteiro (todas as lojas e arquivos):
+ * mesma variação e quantidade + mesma descrição ou mesmo SKU sem a loja.
+ * Só olha DANFE/declaração (a etiqueta recebe o lote do documento depois).
+ */
+async function mergeLots(tx: Prisma.TransactionClient, batchId: string) {
+  const rows = await tx.label.findMany({
+    where: { batchId, lotKey: { not: null }, OR: [{ docType: null }, { docType: { not: "LABEL" } }], file: { status: "READY" } },
+    select: { id: true, lotKey: true, description: true, sku: true, variation: true, quantity: true },
+  });
+  if (!rows.length) return;
+  const next = mergeLotKeys(rows);
+  const changes = new Map<string, string[]>();
+  for (const r of rows) {
+    const k = next.get(r.id);
+    if (k && k !== r.lotKey) changes.set(k, [...(changes.get(k) ?? []), r.id]);
+  }
+  for (const [lotKey, ids] of changes) {
+    await tx.label.updateMany({ where: { id: { in: ids } }, data: { lotKey } });
   }
 }

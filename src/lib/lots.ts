@@ -1,6 +1,7 @@
 /**
- * Lotes para a máquina de embalar: pedidos idênticos (um único item, mesmo
- * produto, mesma variação e mesma quantidade) impressos em sequência.
+ * Lotes para a máquina de embalar: pedidos idênticos (um único item, mesma
+ * descrição, mesma variação e mesma quantidade) impressos em sequência. O SKU
+ * não entra na comparação: cada loja usa um SKU diferente para o mesmo produto.
  *
  * O mesmo produto vendido em lojas diferentes costuma ter o código da loja no
  * fim do SKU ("...-3-G-MAX", "...-3-G-SHOPDE"). Esse final é retirado para que
@@ -31,7 +32,7 @@ const fold = (s: string) =>
     .toUpperCase();
 
 /** SKU sem espaços (as quebras de linha da etiqueta não interferem). */
-const compact = (s: string) => fold(s).replace(/\s+/g, "");
+export const compact = (s: string) => fold(s).replace(/\s+/g, "");
 
 /** Separa o código da loja do fim do SKU, quando reconhecido. */
 export function splitStore(sku: string): { base: string; store: string | null } {
@@ -61,7 +62,9 @@ export function lotInfo(items: LabelItem[]): LotInfo {
   if (items.length !== 1) return { lotKey: null, store, itemCount: items.length, quantity, variation };
 
   const [item] = items;
-  const productId = item.sku ? splitStore(item.sku).base : item.description ? compact(item.description) : null;
+  // O produto é identificado pela descrição: o mesmo produto tem SKUs diferentes em
+  // cada loja. Sem descrição lida, usa o SKU sem o código da loja.
+  const productId = item.description ? compact(item.description) : item.sku ? splitStore(item.sku).base : null;
   if (!productId || item.quantity == null) return { lotKey: null, store, itemCount: 1, quantity, variation };
   const variationId = item.variation ? compact(item.variation) : "";
   return {
@@ -152,4 +155,81 @@ export function groupLots<T extends LotLabel>(labels: T[]): Lot<T>[] {
       if (b.key === MIXED_LOT) return -1;
       return b.orders - a.orders || a.key.localeCompare(b.key);
     });
+}
+
+export interface MergeRow {
+  id: string;
+  lotKey: string | null;
+  description: string | null;
+  sku: string | null;
+  variation: string | null;
+  quantity: number | null;
+}
+
+/**
+ * Junta lotes do mesmo produto: pedidos com a mesma variação e quantidade
+ * ficam no mesmo lote quando a descrição é igual OU o SKU (sem o código da
+ * loja) é igual. Cobre o mesmo produto com SKU diferente em cada loja e o
+ * mesmo SKU com títulos levemente diferentes. Devolve o lote final de cada
+ * linha (só para as que já tinham lote — pedidos mistos continuam mistos).
+ */
+export function mergeLotKeys(rows: MergeRow[]): Map<string, string> {
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    let r = k;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    let c = k;
+    while (parent.get(c) !== r) {
+      const n = parent.get(c)!;
+      parent.set(c, r);
+      c = n;
+    }
+    return r;
+  };
+  const add = (k: string) => {
+    if (!parent.has(k)) parent.set(k, k);
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+  };
+
+  const keysOf = (r: MergeRow) => {
+    const tail = `|${r.variation ? compact(r.variation) : ""}|${r.quantity ?? ""}`;
+    const keys: string[] = [];
+    if (r.description) keys.push(`d:${compact(r.description)}${tail}`);
+    if (r.sku) keys.push(`s:${splitStore(r.sku.split(" | ")[0]).base}${tail}`);
+    return keys;
+  };
+
+  const withLot = rows.filter((r) => r.lotKey);
+  for (const r of withLot) {
+    const keys = keysOf(r);
+    keys.forEach(add);
+    for (let i = 1; i < keys.length; i++) union(keys[0], keys[i]);
+  }
+  // Nome do lote: a chave de descrição mais frequente do grupo (estável entre envios).
+  const count = new Map<string, number>();
+  for (const r of withLot) {
+    const d = keysOf(r).find((k) => k.startsWith("d:"));
+    if (d) count.set(d, (count.get(d) ?? 0) + 1);
+  }
+  const best = new Map<string, string>();
+  for (const [k, n] of count) {
+    const root = find(k);
+    const cur = best.get(root);
+    if (!cur || n > (count.get(cur) ?? 0) || (n === count.get(cur) && k < cur)) best.set(root, k);
+  }
+  const out = new Map<string, string>();
+  for (const r of withLot) {
+    const keys = keysOf(r);
+    if (!keys.length) {
+      out.set(r.id, r.lotKey!);
+      continue;
+    }
+    const root = find(keys[0]);
+    out.set(r.id, (best.get(root) ?? root).slice(2, 402));
+  }
+  return out;
 }

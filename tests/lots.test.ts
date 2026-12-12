@@ -45,10 +45,19 @@ describe("Lotes da impressão em massa", () => {
     assert.deepEqual(splitStore("BUNDEX-1-P-MAX"), { base: "BUNDEX-1-P", store: "MAX" });
     assert.deepEqual(splitStore("bundex-1-p-dethalie"), { base: "BUNDEX-1-P", store: "DETHALIE" });
     assert.deepEqual(splitStore("kit6meiaANTImenino"), { base: "KIT6MEIAANTIMENINO", store: null });
-    const a = lotInfo([{ sku: "BUNDEX-1-P-MAX", description: "x", variation: "SORTIDO, P", quantity: 1 }]);
-    const b = lotInfo([{ sku: "BUNDEX-1-P-DETHALIE", description: "y", variation: "SORTIDO,P", quantity: 1 }]);
+    const a = lotInfo([{ sku: "BUNDEX-1-P-MAX", description: null, variation: "SORTIDO, P", quantity: 1 }]);
+    const b = lotInfo([{ sku: "BUNDEX-1-P-DETHALIE", description: null, variation: "SORTIDO,P", quantity: 1 }]);
     assert.equal(a.lotKey, b.lotKey);
     assert.equal(a.store, "MAX");
+  });
+
+  it("mesma descrição e variação com SKUs diferentes (outra loja) é o mesmo lote", () => {
+    const d = "Kit 3 Bermuda Dryfit Short Infantil Masculino";
+    const a = lotInfo([{ sku: "MLB4612450437", description: d, variation: "sortido,12 ANOS", quantity: 1 }]);
+    const b = lotInfo([{ sku: "K-BERMUDA-3UN-12ANOS-SHOPDE", description: d, variation: "Sortido, 12 anos", quantity: 1 }]);
+    const c = lotInfo([{ sku: "K-BERMUDA-3UN-14ANOS-SHOPDE", description: d, variation: "Sortido, 14 anos", quantity: 1 }]);
+    assert.equal(a.lotKey, b.lotKey);
+    assert.notEqual(a.lotKey, c.lotKey);
   });
 
   it("tamanho e quantidade diferentes são lotes diferentes", () => {
@@ -60,8 +69,8 @@ describe("Lotes da impressão em massa", () => {
     assert.notEqual(k10, k10x2);
     // Acentos e quebras de linha não separam o mesmo produto.
     assert.equal(
-      lotInfo([{ sku: "kit3sutiãinfantil", description: "", variation: "Multicolori do-12Y", quantity: 1 }]).lotKey,
-      lotInfo([{ sku: "kit3sutiáinfantil", description: "", variation: "Multicolorido-12Y", quantity: 1 }]).lotKey,
+      lotInfo([{ sku: "kit3sutiãinfantil", description: "Kit 3 Sutiã", variation: "Multicolori do-12Y", quantity: 1 }]).lotKey,
+      lotInfo([{ sku: "kit3sutiáinfantil", description: "Kit 3 Sutia", variation: "Multicolorido-12Y", quantity: 1 }]).lotKey,
     );
   });
 
@@ -132,5 +141,30 @@ describe("Etiqueta + DANFE do mesmo pedido", () => {
       { id: "dB", lotKey: "L", excluded: false, orderRef: "B", docType: "DANFE", pageIndex: 1 },
     ];
     assert.deepEqual(interleaveOrders(pages).map((p) => p.id), ["eA", "dA", "eB", "dB"]);
+  });
+});
+
+import { mergeLotKeys } from "../src/lib/lots";
+
+describe("Juntar lotes do mesmo produto", () => {
+  const row = (id: string, description: string | null, sku: string | null, variation = "Sortido, 12 anos", quantity = 1) => ({
+    id, lotKey: "x", description, sku, variation, quantity,
+  });
+  it("junta por descrição igual (SKU de outra loja) e por SKU igual (título diferente)", () => {
+    const m = mergeLotKeys([
+      row("a", "Kit 3 Bermuda Dryfit", "MLB4612450437"),
+      row("b", "Kit 3 Bermuda Dryfit", "K-BERMUDA-3UN-12ANOS-SHOPDE"),
+      row("c", "Kit 3 Bermudas Dry Fit Infantil", "K-BERMUDA-3UN-12ANOS-MAX"),
+      row("d", "Kit 3 Bermuda Dryfit", "MLB4612450437", "Sortido, 14 anos"),
+      row("e", "Kit 3 Bermuda Dryfit", "MLB4612450437", "Sortido, 12 anos", 2),
+    ]);
+    assert.equal(m.get("a"), m.get("b"));
+    assert.equal(m.get("a"), m.get("c")); // a~b pela descrição, b~c pelo SKU sem a loja
+    assert.notEqual(m.get("a"), m.get("d")); // outro tamanho
+    assert.notEqual(m.get("a"), m.get("e")); // outra quantidade
+  });
+  it("pedido misto continua fora", () => {
+    const m = mergeLotKeys([{ id: "z", lotKey: null, description: "X", sku: "Y", variation: null, quantity: 2 }]);
+    assert.equal(m.has("z"), false);
   });
 });
