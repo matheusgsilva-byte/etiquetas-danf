@@ -70,6 +70,10 @@ Aba própria (`/massa`) para imprimir em sequência os pedidos **idênticos**: u
 - O PDF sai em 10 × 15 cm, sempre em pé e sem recorte (igual à etiqueta da UpSeller), do maior lote para o menor, com uma **folha de início de lote** opcional (total em destaque, produto, SKU, variação, quantidade por pedido e lojas).
 - Cada impressão guarda os lotes escolhidos: o cartão mostra quando o lote já foi impresso. DANFE repetida continua bloqueada como no unificador.
 
+### Máquina × unificado
+
+As variações (lotes de pedidos idênticos) com **mais de N pedidos** (padrão 30, ajustável na tela e guardado no navegador) aparecem na lista "Para a máquina de embalar", lote por lote com folha de início. Todo o restante — variações com até N pedidos e pedidos com itens diferentes — sai em **"Unificar o restante"**: um único PDF, sem folhas de início, na ordem escolhida (SKU, descrição ou ordem de envio), com a etiqueta e o DANFE/declaração de cada pedido juntos (`lotLayout: "FLAT"`).
+
 ## Painel
 
 Expedição do dia (etiquetas lidas e impressas, DANFE repetidas barradas), números do período, gráfico diário, produtos que mais saem (por lote), pedidos por loja e últimos PDFs.

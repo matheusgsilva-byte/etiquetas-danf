@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, Layers, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
@@ -14,7 +14,6 @@ import { FilesTable } from "../unify/files-table";
 import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
 
 const UPLOAD_CONCURRENCY = 3;
-const MIN_SIZES = [1, 2, 5, 10, 20] as const;
 type SortBy = "SIZE" | "PRODUCT" | "SKU";
 
 /** Ordem por SKU com números em ordem natural (KIT 3 < KIT 6 < KIT 9; 2A4 < 4A6 < 6A8 < 8A10). */
@@ -258,46 +257,6 @@ function ProductRow({
   );
 }
 
-/** Pedidos com itens diferentes: uma linha própria, no fim da lista. */
-function MixedRow({
-  lot,
-  selected,
-  onSelect,
-  onPrint,
-  disabled,
-}: {
-  lot: LotView;
-  selected: boolean;
-  onSelect: (v: boolean) => void;
-  onPrint: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <li className={cx("overflow-hidden rounded-xl border bg-tape-soft", selected ? "border-action" : "border-tape/60")}>
-      <div className="tape-stripes h-1.5 opacity-80" aria-hidden />
-      <div className="flex flex-wrap items-center gap-4 px-4 py-3 sm:flex-nowrap">
-        <TriCheckbox checked={selected} onChange={onSelect} disabled={disabled} label="Selecionar pedidos para embalar manualmente" />
-        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-          <p className="text-[15px] font-medium">Pedidos com itens diferentes</p>
-          <p className="text-xs text-tape-ink">Mais de um produto por pedido: embalar manualmente.</p>
-        </div>
-        <div className="ml-auto flex items-center gap-4">
-          <div className="text-right">
-            <span className="figure block text-3xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
-            <span className="text-xs text-ink-faint">pedidos</span>
-          </div>
-          <div className="hidden w-32 shrink-0 md:block">
-            <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
-          </div>
-          <Button size="sm" variant="secondary" onClick={onPrint} disabled={disabled}>
-            <Printer className="size-4" aria-hidden /> Imprimir
-          </Button>
-        </div>
-      </div>
-    </li>
-  );
-}
-
 function JobRow({ job }: { job: JobDto }) {
   const running = job.status === "QUEUED" || job.status === "PROCESSING";
   const lots = job.settings.lotKeys?.length ?? 0;
@@ -345,9 +304,24 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [fStore, setFStore] = useState("");
   const [fQty, setFQty] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("SIZE");
-  const [minSize, setMinSize] = useState<number>(1);
   const [show, setShow] = useState<Show>("TODO");
   const [separators, setSeparators] = useState(true);
+  /** Variações com mais pedidos que isto vão para a máquina; o resto é unificado. */
+  const [threshold, setThresholdState] = useState(30);
+  const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("SKU");
+  useEffect(() => {
+    try {
+      const v = Number(localStorage.getItem("lh-mass-threshold"));
+      if (v >= 1) setThresholdState(v);
+    } catch {}
+  }, []);
+  const setThreshold = (v: number) => {
+    const n = Math.max(1, Math.min(9999, Math.round(v) || 1));
+    setThresholdState(n);
+    try {
+      localStorage.setItem("lh-mass-threshold", String(n));
+    } catch {}
+  };
   const [docChoice, setDocChoice] = useState<DocFilter>("ALL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -526,7 +500,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const q = query.trim().toLowerCase();
   const visible = lots
     .filter((l) => {
-      if (!l.mixed && l.orders < minSize) return false;
       if (show === "TODO" && l.printedAt) return false;
       if (show === "PRINTED" && !l.printedAt) return false;
       const f = l.first;
@@ -550,7 +523,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const groups: ProductGroup[] = useMemo(() => {
     const map = new Map<string, ProductGroup>();
     for (const l of visible) {
-      if (l.mixed) continue;
+      if (l.mixed || l.orders <= threshold) continue;
       const title = l.first.description ?? l.first.sku ?? "Produto sem descrição";
       const key = norm(title);
       let g = map.get(key);
@@ -570,8 +543,14 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     else if (sortBy === "SKU") list.sort((a, b) => bySku(a.lots[0], b.lots[0]) || b.orders - a.orders);
     else list.sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title, "pt-BR"));
     return list;
-  }, [visible, sortBy]);
-  const mixedLot = visible.find((l) => l.mixed) ?? null;
+  }, [visible, sortBy, threshold]);
+  // Restante (variações até o limite e pedidos com itens diferentes): PDF unificado.
+  const restLots = lots.filter((l) => l.mixed || l.orders <= threshold);
+  const restPending = restLots.filter((l) => l.printedOrders < l.orders);
+  const restOrders = restLots.reduce((a, l) => a + l.orders, 0);
+  const restPendingOrders = restPending.reduce((a, l) => a + l.orders - l.printedOrders, 0);
+  const machineLots = lots.filter((l) => !l.mixed && l.orders > threshold);
+  const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   // Com um produto ou variação filtrados, as variações já aparecem abertas.
   const autoOpen = !!(fProduct || fVariation || query.trim());
@@ -589,11 +568,10 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const selectedLots = lots.filter((l) => selected.has(l.key));
   const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
   const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
-  const allVisibleSelected = visible.length > 0 && visible.every((l) => selected.has(l.key));
+  const allVisibleSelected = groups.length > 0 && groups.every((g) => g.lots.every((l) => selected.has(l.key)));
   const pendingDup = labels.filter((l) => l.duplicateType && l.duplicateDecision === "PENDING");
   const totalOrders = countOrders(labels.filter((l) => !l.excluded));
   const realLots = lots.filter((l) => !l.mixed);
-  const inBigLots = realLots.filter((l) => l.orders >= 5).reduce((a, l) => a + l.orders, 0);
   const mixedCount = lots.find((l) => l.mixed)?.orders ?? 0;
   const printedOrders = lots.reduce((a, l) => a + l.printedOrders, 0);
 
@@ -605,7 +583,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       return n;
     });
 
-  async function print(keys: string[]) {
+  async function print(keys: string[], opts: { flat?: boolean } = {}) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
     // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
@@ -622,7 +600,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             trimWhitespace: false,
             perSheet: 1,
             lotKeys: keys,
-            lotSeparators: separators,
+            lotSeparators: opts.flat ? false : separators,
+            lotLayout: opts.flat ? "FLAT" : "LOTS",
+            sort: restSort,
             docFilter,
             groupByMarketplace: false,
           },
@@ -694,8 +674,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Resumo">
             {[
               { label: "Pedidos", value: formatNumber(totalOrders), note: analyzing ? "analisando…" : plural(files.length, "arquivo", "arquivos") },
-              { label: "Lotes de produtos iguais", value: formatNumber(realLots.length), note: `${formatNumber(inBigLots)} pedidos em lotes de 5 ou mais` },
-              { label: "Embalar manualmente", value: formatNumber(mixedCount), note: "pedidos com itens diferentes" },
+              { label: "Para a máquina", value: formatNumber(machineOrders), note: `${plural(machineLots.length, "variação", "variações")} com mais de ${threshold} pedidos` },
+              { label: "Para unificar", value: formatNumber(restOrders), note: `${formatNumber(mixedCount)} com itens diferentes` },
               {
                 label: "Já impressos",
                 value: formatNumber(printedOrders),
@@ -726,6 +706,42 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 locked={!!locked}
               />
             </Card>
+          )}
+
+          {labels.length > 0 && (
+            <section className="glass flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line px-5 py-4" aria-label="Unificar o restante">
+              <Layers className="size-7 shrink-0 text-glow" aria-hidden />
+              <div className="min-w-[220px] flex-1">
+                <h2 className="text-base font-semibold">Unificar o restante</h2>
+                <p className="text-sm text-ink-soft">
+                  {restPendingOrders
+                    ? `${plural(restPendingOrders, "pedido", "pedidos")} fora da máquina (variações com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
+                    : restOrders
+                      ? "Todo o restante já foi impresso."
+                      : `Todas as variações têm mais de ${threshold} pedidos: tudo vai para a máquina.`}
+                </p>
+              </div>
+              <label className="text-xs text-ink-faint">
+                Ordem
+                <Select
+                  value={restSort}
+                  onChange={(e) => setRestSort(e.target.value as typeof restSort)}
+                  className="mt-1 h-9 w-44 text-sm"
+                  disabled={!!locked}
+                >
+                  <option value="SKU">SKU</option>
+                  <option value="DESCRIPTION">Descrição</option>
+                  <option value="UPLOAD">Ordem de envio</option>
+                </Select>
+              </label>
+              <Button
+                onClick={() => print(restPending.map((l) => l.key), { flat: true })}
+                disabled={!restPending.length || !!locked || analyzing}
+                className="self-end"
+              >
+                <Printer className="size-4" aria-hidden /> Gerar PDF unificado
+              </Button>
+            </section>
           )}
 
           {pendingDup.length > 0 && (
@@ -786,20 +802,23 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     </button>
                   ))}
                 </div>
-                <div className="inline-flex items-center gap-1 rounded-lg border border-line p-0.5 text-sm" aria-label="Tamanho mínimo do lote">
-                  <span className="px-2 text-ink-faint">Lotes com</span>
-                  {MIN_SIZES.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      aria-pressed={minSize === n}
-                      onClick={() => setMinSize(n)}
-                      className={cx("h-8 rounded-md px-2.5 tabular-nums", minSize === n ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
-                    >
-                      {n === 1 ? "todos" : `${n}+`}
-                    </button>
-                  ))}
-                </div>
+
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <h2 className="text-base font-semibold">Para a máquina de embalar</h2>
+                <label className="flex items-center gap-2 text-sm text-ink-soft">
+                  variações com mais de
+                  <input
+                    type="number"
+                    min={1}
+                    value={threshold}
+                    onChange={(e) => setThreshold(Number(e.target.value))}
+                    className="h-8 w-16 rounded-md border border-line-strong bg-raised px-2 text-center text-sm text-ink tabular-nums focus:border-action focus:outline-none"
+                    aria-label="Limite de pedidos para a máquina"
+                  />
+                  pedidos
+                </label>
               </div>
 
               {productLots.length > 0 && (
@@ -874,17 +893,22 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                       : "Envie os PDFs de DANFE/etiquetas exportados da UpSeller."}
                   </EmptyState>
                 </div>
-              ) : visible.length === 0 ? (
+              ) : groups.length === 0 ? (
                 <div className="glass rounded-xl border border-line">
                   <EmptyState
-                    title={show === "TODO" && lots.every((l) => l.printedAt) ? "Todos os lotes foram impressos" : "Nenhum lote neste filtro"}
+                    title={
+                      !machineLots.length
+                        ? `Nenhuma variação com mais de ${threshold} pedidos`
+                        : show === "TODO" && machineLots.every((l) => l.printedAt)
+                          ? "Todos os lotes da máquina foram impressos"
+                          : "Nenhum lote neste filtro"
+                    }
                     action={
                       <Button
                         variant="secondary"
                         size="sm"
                         onClick={() => {
                           setShow("ALL");
-                          setMinSize(1);
                           clearFilters();
                         }}
                       >
@@ -897,8 +921,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <>
                   <div className="flex items-center justify-between text-sm text-ink-soft">
                     <span className="flex flex-wrap items-center gap-3">
-                      {plural(groups.length, "produto", "produtos")} · {plural(visible.filter((l) => !l.mixed).length, "variação", "variações")} ·{" "}
-                      {formatNumber(visible.reduce((a, l) => a + l.orders, 0))} pedidos
+                      {plural(groups.length, "produto", "produtos")} · {plural(groups.reduce((a, g) => a + g.lots.length, 0), "variação", "variações")} ·{" "}
+                      {formatNumber(groups.reduce((a, g) => a + g.orders, 0))} pedidos
                       {!autoOpen && groups.length > 0 && (
                         <button
                           type="button"
@@ -921,7 +945,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                       onClick={() =>
                         setSelected((s) => {
                           const n = new Set(s);
-                          for (const l of visible) {
+                          for (const l of groups.flatMap((g) => g.lots)) {
                             if (allVisibleSelected) n.delete(l.key);
                             else n.add(l.key);
                           }
@@ -953,15 +977,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                         disabled={!!locked || analyzing}
                       />
                     ))}
-                    {mixedLot && (
-                      <MixedRow
-                        lot={mixedLot}
-                        selected={selected.has(mixedLot.key)}
-                        onSelect={(v) => toggleSelect(mixedLot.key, v)}
-                        onPrint={() => print([mixedLot.key])}
-                        disabled={!!locked || analyzing}
-                      />
-                    )}
+
                   </ul>
                 </>
               )}

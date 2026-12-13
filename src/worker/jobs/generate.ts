@@ -63,6 +63,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     const discarded = lotFilter ? labels.filter((l) => l.excluded).length : labels.length - included.length;
     if (included.length === 0) throw new Error("Nenhuma etiqueta selecionada para gerar o PDF.");
 
+    const flat = !!lotFilter && settings.lotLayout === "FLAT";
     const ordered = sortLabels(
       inLots.map((l) => ({
         ...l,
@@ -70,7 +71,8 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
         uploadIndex: l.file.uploadIndex,
         importedAt: l.file.createdAt,
       })),
-      "CUSTOM",
+      // PDF unificado do restante: na ordem escolhida (SKU, descrição...), como no unificador.
+      flat ? settings.sort : "CUSTOM",
     );
 
     const toEntry = (l: (typeof ordered)[number]): LabelEntry => ({
@@ -84,7 +86,12 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     });
 
     let entries: ComposeEntry[];
-    if (lotFilter) {
+    if (flat) {
+      // Pedido por pedido (etiqueta e depois o DANFE), sem folhas de início de lote.
+      entries = interleaveOrders(ordered)
+        .filter((l) => matchesDocFilter(l, settings.docFilter))
+        .map(toEntry);
+    } else if (lotFilter) {
       entries = groupLots(ordered).flatMap((lot) => {
         // Informações do produto vêm do DANFE/declaração quando houver.
         const first = lot.labels.find((l) => l.docType !== "LABEL") ?? lot.labels[0];

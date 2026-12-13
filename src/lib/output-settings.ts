@@ -51,6 +51,11 @@ export const outputSettingsSchema = z.object({
   lotSeparators: z.boolean().default(true),
   /** Impressão em massa: tudo intercalado (etiqueta + DANFE/declaração), só etiquetas ou só documentos. */
   docFilter: z.enum(["ALL", "LABEL", "DOC"]).default("ALL"),
+  /**
+   * Impressão em massa: LOTS = lote por lote com folha de início (máquina);
+   * FLAT = tudo num PDF unificado, na ordem de "sort" (o restante, como no unificador).
+   */
+  lotLayout: z.enum(["LOTS", "FLAT"]).default("LOTS"),
 });
 
 export type OutputSettings = z.infer<typeof outputSettingsSchema>;
