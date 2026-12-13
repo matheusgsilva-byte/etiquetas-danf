@@ -233,3 +233,9 @@ export function mergeLotKeys(rows: MergeRow[]): Map<string, string> {
   }
   return out;
 }
+
+/** Tira os pedidos que já saíram em algum PDF (qualquer página impressa conta o pedido como impresso). */
+export function pendingOrdersOnly<T extends { id: string; orderRef?: string | null; printedAt?: Date | string | null }>(labels: T[]): T[] {
+  const printed = new Set(labels.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
+  return labels.filter((l) => !printed.has(l.orderRef ?? l.id));
+}

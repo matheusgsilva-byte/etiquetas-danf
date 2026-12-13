@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, Layers, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
-import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
+import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
@@ -574,6 +574,10 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const restPending = restLots.filter((l) => l.printedOrders < l.orders);
   const restOrders = restLots.reduce((a, l) => a + l.orders, 0);
   const restPendingOrders = restPending.reduce((a, l) => a + l.orders - l.printedOrders, 0);
+  // Páginas que vão sair no PDF unificado (um pedido pode ter DANFE de 2 ou mais páginas).
+  const restPendingPages = pendingOrdersOnly(restPending.flatMap((l) => l.labels)).filter(
+    (l) => !l.excluded && matchesDocFilter(l, docFilter),
+  ).length;
   const machineLots = lots.filter(toMachine);
   const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
@@ -628,6 +632,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             lotKeys: keys,
             lotSeparators: opts.flat ? false : separators,
             lotLayout: opts.flat ? "FLAT" : "LOTS",
+            // PDF unificado: só os pedidos que ainda não saíram (os já impressos ficam de fora).
+            onlyPending: !!opts.flat,
             sort: restSort,
             docFilter,
             groupByMarketplace: false,
@@ -745,7 +751,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <h2 className="text-base font-semibold">Unificar o restante</h2>
                 <p className="text-sm text-ink-soft">
                   {restPendingOrders
-                    ? `${plural(restPendingOrders, "pedido", "pedidos")} fora da máquina (${countBy === "PRODUCT" ? "produtos" : "variações"} com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
+                    ? `${plural(restPendingOrders, "pedido", "pedidos")} (${plural(restPendingPages, "página", "páginas")}) fora da máquina (${countBy === "PRODUCT" ? "produtos" : "variações"} com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
                     : restOrders
                       ? "Todo o restante já foi impresso."
                       : `${countBy === "PRODUCT" ? "Todos os produtos" : "Todas as variações"} têm mais de ${threshold} pedidos: tudo vai para a máquina.`}

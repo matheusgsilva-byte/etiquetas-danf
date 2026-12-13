@@ -3,7 +3,7 @@ import { ApiError, json, parseBody, requireSession, route, type IdParams } from 
 import { audit } from "@/lib/audit";
 import { recomputeDuplicates } from "@/lib/batch-service";
 import { db } from "@/lib/db";
-import { MIXED_LOT } from "@/lib/lots";
+import { matchesDocFilter, MIXED_LOT, pendingOrdersOnly } from "@/lib/lots";
 import { normalizeSettings, outputSettingsSchema } from "@/lib/output-settings";
 import { enqueueGenerate } from "@/lib/queue";
 import { serializeJob } from "@/lib/serializers";
@@ -57,7 +57,7 @@ export const POST = route(async (req, { params }: IdParams) => {
 
   // A escolha de lotes vale só para esta impressão (não fica salva no lote).
   const settings = normalizeSettings({ ...normalizeSettings(batch.settings), lotKeys: undefined, ...(body.settings ?? {}) });
-  const { lotKeys: _chosen, ...batchSettings } = settings;
+  const { lotKeys: _chosen, onlyPending: _pending, ...batchSettings } = settings;
   const docFilter = settings.docFilter;
   const docWhere =
     !lotKeys || docFilter === "ALL"
@@ -65,7 +65,16 @@ export const POST = route(async (req, { params }: IdParams) => {
       : docFilter === "LABEL"
         ? { docType: "LABEL" }
         : { OR: [{ docType: null }, { docType: { not: "LABEL" } }] };
-  const included = await db.label.count({ where: { AND: [{ ...baseWhere, excluded: false }, docWhere] } });
+  const included =
+    lotKeys && settings.onlyPending
+      ? pendingOrdersOnly(
+          await db.label.findMany({
+            where: { ...baseWhere, excluded: false },
+            select: { id: true, orderRef: true, printedAt: true, docType: true },
+          }),
+        ).filter((l) => matchesDocFilter(l, docFilter)).length
+      : await db.label.count({ where: { AND: [{ ...baseWhere, excluded: false }, docWhere] } });
+  if (!included && lotKeys && settings.onlyPending) throw new ApiError(400, "Todos esses pedidos já foram impressos.");
   if (!included) {
     throw new ApiError(
       400,

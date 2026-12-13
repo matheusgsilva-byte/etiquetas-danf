@@ -56,6 +56,8 @@ export const outputSettingsSchema = z.object({
    * FLAT = tudo num PDF unificado, na ordem de "sort" (o restante, como no unificador).
    */
   lotLayout: z.enum(["LOTS", "FLAT"]).default("LOTS"),
+  /** Só os pedidos que ainda não saíram em nenhum PDF (o PDF unificado do restante). */
+  onlyPending: z.boolean().default(false),
 });
 
 export type OutputSettings = z.infer<typeof outputSettingsSchema>;
