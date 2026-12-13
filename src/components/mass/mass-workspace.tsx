@@ -309,12 +309,22 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   /** Variações com mais pedidos que isto vão para a máquina; o resto é unificado. */
   const [threshold, setThresholdState] = useState(30);
   const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("SKU");
+  /** VARIATION: conta os pedidos de cada variação; PRODUCT: soma todas as variações do produto. */
+  const [countBy, setCountByState] = useState<"VARIATION" | "PRODUCT">("VARIATION");
   useEffect(() => {
     try {
       const v = Number(localStorage.getItem("lh-mass-threshold"));
       if (v >= 1) setThresholdState(v);
+      const c = localStorage.getItem("lh-mass-count-by");
+      if (c === "PRODUCT" || c === "VARIATION") setCountByState(c);
     } catch {}
   }, []);
+  const setCountBy = (c: "VARIATION" | "PRODUCT") => {
+    setCountByState(c);
+    try {
+      localStorage.setItem("lh-mass-count-by", c);
+    } catch {}
+  };
   const setThreshold = (v: number) => {
     const n = Math.max(1, Math.min(9999, Math.round(v) || 1));
     setThresholdState(n);
@@ -520,10 +530,25 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const hasDocs = labels.some((l) => !l.excluded && l.docType !== "LABEL");
   const docFilter: DocFilter = hasLabels && hasDocs ? docChoice : hasLabels ? "LABEL" : "DOC";
   // Produto (pai) → variações (filhos): agrupa os lotes visíveis pelo título.
+  // Total de pedidos de cada produto (todas as variações, sem filtros).
+  const productTotals = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of lots) {
+      if (l.mixed) continue;
+      const k = norm(l.first.description ?? l.first.sku ?? "Produto sem descrição");
+      m.set(k, (m.get(k) ?? 0) + l.orders);
+    }
+    return m;
+  }, [lots]);
+  const toMachine = (l: (typeof lots)[number]) =>
+    !l.mixed &&
+    (countBy === "PRODUCT"
+      ? (productTotals.get(norm(l.first.description ?? l.first.sku ?? "Produto sem descrição")) ?? 0) > threshold
+      : l.orders > threshold);
   const groups: ProductGroup[] = useMemo(() => {
     const map = new Map<string, ProductGroup>();
     for (const l of visible) {
-      if (l.mixed || l.orders <= threshold) continue;
+      if (!toMachine(l)) continue;
       const title = l.first.description ?? l.first.sku ?? "Produto sem descrição";
       const key = norm(title);
       let g = map.get(key);
@@ -543,13 +568,14 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     else if (sortBy === "SKU") list.sort((a, b) => bySku(a.lots[0], b.lots[0]) || b.orders - a.orders);
     else list.sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title, "pt-BR"));
     return list;
-  }, [visible, sortBy, threshold]);
+  }, [visible, sortBy, threshold, countBy, productTotals]);
   // Restante (variações até o limite e pedidos com itens diferentes): PDF unificado.
-  const restLots = lots.filter((l) => l.mixed || l.orders <= threshold);
+  const restLots = lots.filter((l) => !toMachine(l));
   const restPending = restLots.filter((l) => l.printedOrders < l.orders);
   const restOrders = restLots.reduce((a, l) => a + l.orders, 0);
   const restPendingOrders = restPending.reduce((a, l) => a + l.orders - l.printedOrders, 0);
-  const machineLots = lots.filter((l) => !l.mixed && l.orders > threshold);
+  const machineLots = lots.filter(toMachine);
+  const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   // Com um produto ou variação filtrados, as variações já aparecem abertas.
@@ -674,7 +700,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Resumo">
             {[
               { label: "Pedidos", value: formatNumber(totalOrders), note: analyzing ? "analisando…" : plural(files.length, "arquivo", "arquivos") },
-              { label: "Para a máquina", value: formatNumber(machineOrders), note: `${plural(machineLots.length, "variação", "variações")} com mais de ${threshold} pedidos` },
+              { label: "Para a máquina", value: formatNumber(machineOrders), note:
+                  countBy === "PRODUCT"
+                    ? `${plural(machineProducts, "produto", "produtos")} com mais de ${threshold} pedidos`
+                    : `${plural(machineLots.length, "variação", "variações")} com mais de ${threshold} pedidos`,
+              },
               { label: "Para unificar", value: formatNumber(restOrders), note: `${formatNumber(mixedCount)} com itens diferentes` },
               {
                 label: "Já impressos",
@@ -715,10 +745,10 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <h2 className="text-base font-semibold">Unificar o restante</h2>
                 <p className="text-sm text-ink-soft">
                   {restPendingOrders
-                    ? `${plural(restPendingOrders, "pedido", "pedidos")} fora da máquina (variações com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
+                    ? `${plural(restPendingOrders, "pedido", "pedidos")} fora da máquina (${countBy === "PRODUCT" ? "produtos" : "variações"} com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
                     : restOrders
                       ? "Todo o restante já foi impresso."
-                      : `Todas as variações têm mais de ${threshold} pedidos: tudo vai para a máquina.`}
+                      : `${countBy === "PRODUCT" ? "Todos os produtos" : "Todas as variações"} têm mais de ${threshold} pedidos: tudo vai para a máquina.`}
                 </p>
               </div>
               <label className="text-xs text-ink-faint">
@@ -807,8 +837,27 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <h2 className="text-base font-semibold">Para a máquina de embalar</h2>
+                <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="radiogroup" aria-label="Contar pedidos por">
+                  {(
+                    [
+                      ["VARIATION", "Por variação"],
+                      ["PRODUCT", "Total do produto"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={countBy === v}
+                      onClick={() => setCountBy(v)}
+                      className={cx("h-8 rounded-md px-3", countBy === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <label className="flex items-center gap-2 text-sm text-ink-soft">
-                  variações com mais de
+                  {countBy === "PRODUCT" ? "produtos com mais de" : "variações com mais de"}
                   <input
                     type="number"
                     min={1}
@@ -898,7 +947,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   <EmptyState
                     title={
                       !machineLots.length
-                        ? `Nenhuma variação com mais de ${threshold} pedidos`
+                        ? countBy === "PRODUCT" ? `Nenhum produto com mais de ${threshold} pedidos no total` : `Nenhuma variação com mais de ${threshold} pedidos`
                         : show === "TODO" && machineLots.every((l) => l.printedAt)
                           ? "Todos os lotes da máquina foram impressos"
                           : "Nenhum lote neste filtro"

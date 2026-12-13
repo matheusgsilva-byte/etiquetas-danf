@@ -72,7 +72,7 @@ Aba própria (`/massa`) para imprimir em sequência os pedidos **idênticos**: u
 
 ### Máquina × unificado
 
-As variações (lotes de pedidos idênticos) com **mais de N pedidos** (padrão 30, ajustável na tela e guardado no navegador) aparecem na lista "Para a máquina de embalar", lote por lote com folha de início. Todo o restante — variações com até N pedidos e pedidos com itens diferentes — sai em **"Unificar o restante"**: um único PDF, sem folhas de início, na ordem escolhida (SKU, descrição ou ordem de envio), com a etiqueta e o DANFE/declaração de cada pedido juntos (`lotLayout: "FLAT"`).
+Há duas formas de contar, escolhidas na tela: **por variação** (cada variação precisa ter mais de N pedidos) ou **total do produto** (a soma de todas as variações do produto precisa passar de N; aí todas as variações dele vão para a máquina). As variações ou produtos com **mais de N pedidos** (padrão 30, ajustável na tela e guardado no navegador) aparecem na lista "Para a máquina de embalar", lote por lote com folha de início. Todo o restante — variações com até N pedidos e pedidos com itens diferentes — sai em **"Unificar o restante"**: um único PDF, sem folhas de início, na ordem escolhida (SKU, descrição ou ordem de envio), com a etiqueta e o DANFE/declaração de cada pedido juntos (`lotLayout: "FLAT"`).
 
 ## Painel
 
