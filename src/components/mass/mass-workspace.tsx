@@ -15,7 +15,12 @@ import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
 
 const UPLOAD_CONCURRENCY = 3;
 const MIN_SIZES = [1, 2, 5, 10, 20] as const;
-type SortBy = "SIZE" | "PRODUCT" | "VARIATION";
+type SortBy = "SIZE" | "PRODUCT" | "SKU";
+
+/** Ordem por SKU com números em ordem natural (KIT 3 < KIT 6 < KIT 9; 2A4 < 4A6 < 6A8 < 8A10). */
+const bySku = (a: LotView, b: LotView) =>
+  (a.first.sku ?? "￿").localeCompare(b.first.sku ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" }) ||
+  (a.first.variation ?? "").localeCompare(b.first.variation ?? "", "pt-BR", { numeric: true });
 
 /** Chave para comparar textos (sem acentos, espaços e maiúsculas). */
 const norm = (s: string | null | undefined) => (s ? compact(s) : "");
@@ -531,13 +536,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       if (!q) return true;
       return [f.description, f.sku, f.variation, ...l.stores].some((t) => t?.toLowerCase().includes(q));
     })
-    .sort((a, b) => {
-      if (a.mixed !== b.mixed) return a.mixed ? 1 : -1;
-      if (sortBy === "SIZE") return 0; // já vem do maior lote para o menor
-      const byProduct = (a.first.description ?? "").localeCompare(b.first.description ?? "", "pt-BR");
-      const byVariation = (a.first.variation ?? "").localeCompare(b.first.variation ?? "", "pt-BR", { numeric: true });
-      return sortBy === "PRODUCT" ? byProduct || byVariation || b.orders - a.orders : byVariation || byProduct || b.orders - a.orders;
-    });
+    // Variações de cada produto sempre pelo SKU: ficam agrupadas por kit e tamanho.
+    .sort((a, b) => (a.mixed !== b.mixed ? (a.mixed ? 1 : -1) : bySku(a, b)));
 
   // O que dá para imprimir neste lote: só aparece a opção que existe nos PDFs enviados.
   const hasLabels = labels.some((l) => !l.excluded && l.docType === "LABEL");
@@ -564,6 +564,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     const list = [...map.values()];
     for (const g of list) if (g.printed < g.orders) g.printedAt = null;
     if (sortBy === "PRODUCT") list.sort((a, b) => a.title.localeCompare(b.title, "pt-BR") || b.orders - a.orders);
+    else if (sortBy === "SKU") list.sort((a, b) => bySku(a.lots[0], b.lots[0]) || b.orders - a.orders);
     else list.sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title, "pt-BR"));
     return list;
   }, [visible, sortBy]);
@@ -852,9 +853,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   <label className="text-xs text-ink-faint">
                     Ordenar por
                     <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} className="mt-1 h-9 text-sm">
-                      <option value="SIZE">Maior lote</option>
+                      <option value="SIZE">Mais pedidos</option>
                       <option value="PRODUCT">Produto A–Z</option>
-                      <option value="VARIATION">Variação A–Z</option>
+                      <option value="SKU">SKU A–Z</option>
                     </Select>
                   </label>
                 </div>
