@@ -77,8 +77,12 @@ interface LotView {
 function PrintStatus({ orders, printed, printedAt }: { orders: number; printed: number; printedAt: string | null }) {
   if (printedAt && printed >= orders) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-ok">
-        <CheckCircle2 className="size-3.5" aria-hidden /> Impresso {formatDateTime(printedAt)}
+      <span className="flex items-start gap-1 text-xs leading-tight text-ok">
+        <CheckCircle2 className="mt-px size-3.5 shrink-0" aria-hidden />
+        <span>
+          Impresso
+          <span className="block tabular-nums">{formatDateTime(printedAt)}</span>
+        </span>
       </span>
     );
   }
@@ -197,7 +201,7 @@ function ProductRow({
             <span className="figure block text-3xl leading-none font-semibold">{formatNumber(group.orders)}</span>
             <span className="text-xs text-ink-faint">{group.orders === 1 ? "pedido" : "pedidos"}</span>
           </div>
-          <div className="hidden w-36 md:block">
+          <div className="hidden w-32 shrink-0 md:block">
             <PrintStatus orders={group.orders} printed={group.printed} printedAt={group.printedAt} />
           </div>
           <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
@@ -238,7 +242,7 @@ function ProductRow({
                     <span className="figure block text-xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
                     <span className="text-[11px] text-ink-faint">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
                   </div>
-                  <div className="hidden w-36 md:block">
+                  <div className="hidden w-32 shrink-0 md:block">
                     <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
                   </div>
                   <Button size="sm" variant="secondary" onClick={() => onPrint([lot.key])} disabled={disabled}>
@@ -282,7 +286,7 @@ function MixedRow({
             <span className="figure block text-3xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
             <span className="text-xs text-ink-faint">pedidos</span>
           </div>
-          <div className="hidden w-36 md:block">
+          <div className="hidden w-32 shrink-0 md:block">
             <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
           </div>
           <Button size="sm" variant="secondary" onClick={onPrint} disabled={disabled}>
