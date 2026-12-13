@@ -23,6 +23,41 @@ const QTY_RE = /^[(（]?\s*(\d+(?:[.,]\d+)?)\s*[)）]?$/;
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
+/**
+ * Palavras comuns nas colunas estreitas da DANFE. Quando a palavra não cabe, a
+ * linha é cortada no meio ("UNIDA" / "DES"); se dois pedaços juntos formam uma
+ * destas palavras, eles são colados.
+ */
+const WRAP_WORDS = new Set(
+  [
+    "unidade", "unidades", "sortido", "sortida", "sortidos", "sortidas", "multicolorido", "multicolorida",
+    "multicoloridos", "colorido", "colorida", "coloridos", "coloridas", "tamanho", "tamanhos", "unico", "unica",
+    "anos", "meses", "pares", "infantil", "infantis", "feminino", "feminina", "masculino", "masculina",
+    "estampado", "estampada", "variado", "variada", "variados", "variadas", "calcinha", "calcinhas", "cueca", "cuecas",
+  ],
+);
+const bare = (w: string) => w.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function fixBrokenWords(text: string): string {
+  const tokens = text.split(" ");
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const cur = tokens[i];
+    const next = tokens[i + 1];
+    if (next !== undefined && /[A-Za-zÀ-ÿ]$/.test(cur) && !WRAP_WORDS.has(bare(cur))) {
+      // Só a parte inicial do próximo pedaço (antes de vírgula ou parêntese) completa a palavra.
+      const head = next.match(/^[A-Za-zÀ-ÿ]+/)?.[0] ?? "";
+      const tail = cur.match(/[A-Za-zÀ-ÿ]+$/)?.[0] ?? "";
+      if (head && WRAP_WORDS.has(bare(tail + head))) {
+        tokens[i + 1] = cur + next;
+        continue;
+      }
+    }
+    out.push(cur);
+  }
+  return out.join(" ");
+}
+
 function joinWrapped(lines: TextItem[], columnWidth: number): string {
   let out = "";
   let prev: TextItem | null = null;
@@ -33,12 +68,14 @@ function joinWrapped(lines: TextItem[], columnWidth: number): string {
       out = text;
     } else {
       const p = prev.str.trim();
-      const brokeMidWord = p.endsWith("-") || (!/\s/.test(p) && prev.width >= columnWidth * 0.8);
+      // Palavra que não coube na coluna é cortada no meio ("UNIDADE" / "S"): a linha
+      // anterior é uma palavra só e ocupa quase toda a largura útil da coluna.
+      const brokeMidWord = p.endsWith("-") || (!/\s/.test(p) && prev.width >= columnWidth * 0.76);
       out += brokeMidWord ? text : ` ${text}`;
     }
     prev = line;
   }
-  return out.replace(/\s+/g, " ").trim();
+  return fixBrokenWords(out.replace(/\s+/g, " ").trim());
 }
 
 /**

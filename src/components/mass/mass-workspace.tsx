@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, ClientApiError, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
@@ -68,115 +68,224 @@ interface LotView {
   printedAt: string | null;
 }
 
-/** Barras de código decorativas no topo do cartão (largura muda com o lote). */
-function Barcode({ seed }: { seed: string }) {
-  const bars = useMemo(() => {
-    let h = 0;
-    for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return Array.from({ length: 34 }, (_, i) => 1 + ((h >> (i % 24)) & 3));
-  }, [seed]);
+/** Situação de impressão de um conjunto de pedidos. */
+function PrintStatus({ orders, printed, printedAt }: { orders: number; printed: number; printedAt: string | null }) {
+  if (printedAt && printed >= orders) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-ok">
+        <CheckCircle2 className="size-3.5" aria-hidden /> Impresso {formatDateTime(printedAt)}
+      </span>
+    );
+  }
+  if (printed > 0) {
+    return (
+      <span className="text-xs whitespace-nowrap text-tape-ink">
+        {printed} de {orders} impressos
+      </span>
+    );
+  }
+  return <span className="text-xs whitespace-nowrap text-ink-faint">Não impresso</span>;
+}
+
+/** Caixa de seleção com estado "parcial" (produto com algumas variações marcadas). */
+function TriCheckbox({
+  checked,
+  partial,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean;
+  partial?: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = !!partial && !checked;
+  }, [partial, checked]);
   return (
-    <div className="flex h-3 items-stretch gap-[2px] overflow-hidden opacity-70" aria-hidden>
-      {bars.map((w, i) => (
-        <span key={i} className="bg-action" style={{ width: w }} />
-      ))}
-    </div>
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      disabled={disabled}
+      className="size-[18px] shrink-0 accent-[var(--color-action)]"
+      aria-label={label}
+    />
   );
 }
 
-function LotCard({
+interface ProductGroup {
+  key: string;
+  title: string;
+  lots: LotView[];
+  orders: number;
+  printed: number;
+  printedAt: string | null;
+  stores: string[];
+  thumb: string | null;
+}
+
+/** Linha do produto (pai) com as variações (filhos) ao abrir. */
+function ProductRow({
+  group,
+  open,
+  onToggle,
+  selected,
+  onSelect,
+  onPrint,
+  printingKeys,
+  disabled,
+}: {
+  group: ProductGroup;
+  open: boolean;
+  onToggle: () => void;
+  selected: Set<string>;
+  onSelect: (keys: string[], v: boolean) => void;
+  onPrint: (keys: string[]) => void;
+  printingKeys: string[] | null;
+  disabled: boolean;
+}) {
+  const keys = group.lots.map((l) => l.key);
+  const nSel = keys.filter((k) => selected.has(k)).length;
+  const printing = !!printingKeys && keys.some((k) => printingKeys.includes(k));
+  return (
+    <li className={cx("glass overflow-hidden rounded-xl border", nSel ? "border-action/70" : "border-line", printing && "scanline")}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap">
+        <TriCheckbox
+          checked={nSel === keys.length}
+          partial={nSel > 0}
+          onChange={(v) => onSelect(keys, v)}
+          disabled={disabled}
+          label={`Selecionar todas as variações de ${group.title}`}
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 basis-[calc(100%-3rem)] items-center gap-3 text-left sm:basis-auto"
+        >
+          <ChevronRight className={cx("size-5 shrink-0 text-ink-faint transition-transform", open && "rotate-90 text-action")} aria-hidden />
+          <span className="hidden h-14 w-10 shrink-0 overflow-hidden rounded border border-line bg-white sm:block">
+            {group.thumb && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={group.thumb} alt="" loading="lazy" className="size-full object-contain" />
+            )}
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[15px] leading-snug font-medium">{group.title}</span>
+            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-faint">
+              <Badge tone="info">{plural(group.lots.length, "variação", "variações")}</Badge>
+              {group.stores.map((st) => (
+                <Badge key={st} tone="neutral">
+                  {st}
+                </Badge>
+              ))}
+            </span>
+          </span>
+        </button>
+        <div className="ml-auto flex items-center gap-4 pl-8 sm:pl-0">
+          <div className="text-right">
+            <span className="figure block text-3xl leading-none font-semibold">{formatNumber(group.orders)}</span>
+            <span className="text-xs text-ink-faint">{group.orders === 1 ? "pedido" : "pedidos"}</span>
+          </div>
+          <div className="hidden w-36 md:block">
+            <PrintStatus orders={group.orders} printed={group.printed} printedAt={group.printedAt} />
+          </div>
+          <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
+            <Printer className="size-4" aria-hidden /> Imprimir
+          </Button>
+        </div>
+      </div>
+
+      {open && (
+        <ul className="border-t border-line bg-paper/40">
+          {group.lots.map((lot) => {
+            const f = lot.first;
+            return (
+              <li
+                key={lot.key}
+                className={cx(
+                  "flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line py-2.5 pr-4 pl-11 last:border-0 sm:flex-nowrap",
+                  selected.has(lot.key) && "bg-action-soft/60",
+                )}
+              >
+                <TriCheckbox
+                  checked={selected.has(lot.key)}
+                  onChange={(v) => onSelect([lot.key], v)}
+                  disabled={disabled}
+                  label={`Selecionar ${f.variation ?? "variação"}`}
+                />
+                <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
+                  <p className="text-sm font-medium text-action">{f.variation ?? "Sem variação"}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
+                    {f.quantity != null && <span>{plural(f.quantity, "unidade", "unidades")} por pedido</span>}
+                    {f.sku && <span className="break-all">SKU {f.sku}</span>}
+                    {lot.stores.length > 0 && <span>{lot.stores.join(", ")}</span>}
+                    {lot.hasLabel && lot.hasDoc && <span className="text-ok">Etiqueta + DANFE</span>}
+                  </p>
+                </div>
+                <div className="ml-auto flex items-center gap-4">
+                  <div className="text-right">
+                    <span className="figure block text-xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
+                    <span className="text-[11px] text-ink-faint">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
+                  </div>
+                  <div className="hidden w-36 md:block">
+                    <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => onPrint([lot.key])} disabled={disabled}>
+                    <Printer className="size-4" aria-hidden /> Imprimir
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** Pedidos com itens diferentes: uma linha própria, no fim da lista. */
+function MixedRow({
   lot,
   selected,
   onSelect,
   onPrint,
-  printing,
   disabled,
 }: {
   lot: LotView;
   selected: boolean;
   onSelect: (v: boolean) => void;
   onPrint: () => void;
-  printing: boolean;
   disabled: boolean;
 }) {
-  const { first, mixed } = lot;
-  const title = mixed ? "Pedidos com itens diferentes" : (first.description ?? first.sku ?? "Produto sem descrição");
   return (
-    <article
-      className={cx(
-        "glass group relative flex flex-col overflow-hidden rounded-xl border transition-colors",
-        selected ? "border-action shadow-[0_0_0_1px_var(--color-action),0_12px_40px_-18px_var(--color-action)]" : "border-line",
-        mixed && !selected && "border-tape/60",
-        printing && "scanline",
-      )}
-    >
-      <div className="px-4 pt-3">{mixed ? <div className="tape-stripes h-3 rounded-sm opacity-80" aria-hidden /> : <Barcode seed={lot.key} />}</div>
-      <div className="flex gap-4 p-4">
-        <label className="flex shrink-0 cursor-pointer flex-col items-center gap-2">
-          <span className="relative block h-28 w-[76px] overflow-hidden rounded-md border border-line bg-white">
-            {first.thumbnailUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={first.thumbnailUrl} alt="" loading="lazy" className="size-full object-contain" />
-            ) : (
-              <PackageOpen className="absolute inset-0 m-auto size-6 text-ink-faint" aria-hidden />
-            )}
-          </span>
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={(e) => onSelect(e.target.checked)}
-            disabled={disabled}
-            className="size-5 accent-[var(--color-action)]"
-            aria-label={`Selecionar lote: ${title}`}
-          />
-        </label>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="figure text-5xl font-semibold leading-none text-ink">{formatNumber(lot.orders)}</span>
-            <span className="text-sm text-ink-soft">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
+    <li className={cx("overflow-hidden rounded-xl border bg-tape-soft", selected ? "border-action" : "border-tape/60")}>
+      <div className="tape-stripes h-1.5 opacity-80" aria-hidden />
+      <div className="flex flex-wrap items-center gap-4 px-4 py-3 sm:flex-nowrap">
+        <TriCheckbox checked={selected} onChange={onSelect} disabled={disabled} label="Selecionar pedidos para embalar manualmente" />
+        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
+          <p className="text-[15px] font-medium">Pedidos com itens diferentes</p>
+          <p className="text-xs text-tape-ink">Mais de um produto por pedido: embalar manualmente.</p>
+        </div>
+        <div className="ml-auto flex items-center gap-4">
+          <div className="text-right">
+            <span className="figure block text-3xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
+            <span className="text-xs text-ink-faint">pedidos</span>
           </div>
-          <h3 className="mt-2 line-clamp-2 text-[15px] font-medium leading-snug" title={title}>
-            {title}
-          </h3>
-          {mixed ? (
-            <p className="mt-1 text-sm text-tape-ink">Mais de um produto por pedido: embalar manualmente.</p>
-          ) : (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {first.variation && <Badge tone="info">{first.variation}</Badge>}
-              {first.quantity != null && <Badge tone="neutral">{plural(first.quantity, "unidade", "unidades")} por pedido</Badge>}
-              {lot.hasLabel && lot.hasDoc && <Badge tone="ok">Etiqueta + DANFE</Badge>}
-              {lot.stores.map((s) => (
-                <Badge key={s} tone="neutral">
-                  {s}
-                </Badge>
-              ))}
-            </div>
-          )}
-          {!mixed && first.sku && (
-            // SKU inteiro (o tamanho costuma estar no fim): até duas linhas.
-            <p className="mt-1.5 line-clamp-2 text-xs break-all text-ink-faint" title={first.sku}>
-              SKU {first.sku}
-            </p>
-          )}
+          <div className="hidden w-36 md:block">
+            <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
+          </div>
+          <Button size="sm" variant="secondary" onClick={onPrint} disabled={disabled}>
+            <Printer className="size-4" aria-hidden /> Imprimir
+          </Button>
         </div>
       </div>
-      <div className="mt-auto flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
-        {lot.printedAt ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-ok">
-            <CheckCircle2 className="size-4" aria-hidden /> Impresso {formatDateTime(lot.printedAt)}
-          </span>
-        ) : lot.printedOrders > 0 ? (
-          <span className="text-sm text-tape-ink">
-            {lot.printedOrders} de {lot.orders} impressos
-          </span>
-        ) : (
-          <span className="text-sm text-ink-faint">Ainda não impresso</span>
-        )}
-        <Button size="sm" variant={lot.printedAt ? "secondary" : "primary"} onClick={onPrint} disabled={disabled}>
-          <Printer className="size-4" aria-hidden /> {lot.printedAt ? "Imprimir de novo" : "Imprimir lote"}
-        </Button>
-      </div>
-    </article>
+    </li>
   );
 }
 
@@ -434,6 +543,45 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const hasLabels = labels.some((l) => !l.excluded && l.docType === "LABEL");
   const hasDocs = labels.some((l) => !l.excluded && l.docType !== "LABEL");
   const docFilter: DocFilter = hasLabels && hasDocs ? docChoice : hasLabels ? "LABEL" : "DOC";
+  // Produto (pai) → variações (filhos): agrupa os lotes visíveis pelo título.
+  const groups: ProductGroup[] = useMemo(() => {
+    const map = new Map<string, ProductGroup>();
+    for (const l of visible) {
+      if (l.mixed) continue;
+      const title = l.first.description ?? l.first.sku ?? "Produto sem descrição";
+      const key = norm(title);
+      let g = map.get(key);
+      if (!g) {
+        g = { key, title, lots: [], orders: 0, printed: 0, printedAt: null, stores: [], thumb: l.first.thumbnailUrl ?? null };
+        map.set(key, g);
+      }
+      g.lots.push(l);
+      g.orders += l.orders;
+      g.printed += l.printedOrders;
+      if (l.printedAt && (!g.printedAt || l.printedAt > g.printedAt)) g.printedAt = l.printedAt;
+      for (const st of l.stores) if (!g.stores.includes(st)) g.stores.push(st);
+    }
+    const list = [...map.values()];
+    for (const g of list) if (g.printed < g.orders) g.printedAt = null;
+    if (sortBy === "PRODUCT") list.sort((a, b) => a.title.localeCompare(b.title, "pt-BR") || b.orders - a.orders);
+    else list.sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title, "pt-BR"));
+    return list;
+  }, [visible, sortBy]);
+  const mixedLot = visible.find((l) => l.mixed) ?? null;
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  // Com um produto ou variação filtrados, as variações já aparecem abertas.
+  const autoOpen = !!(fProduct || fVariation || query.trim());
+  const allOpen = groups.length > 0 && groups.every((g) => openGroups.has(g.key));
+  const selectKeys = (keys: string[], v: boolean) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      for (const k of keys) {
+        if (v) n.add(k);
+        else n.delete(k);
+      }
+      return n;
+    });
+
   const selectedLots = lots.filter((l) => selected.has(l.key));
   const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
   const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
@@ -743,7 +891,17 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 <>
                   <div className="flex items-center justify-between text-sm text-ink-soft">
                     <span className="flex flex-wrap items-center gap-3">
-                      {plural(visible.length, "lote", "lotes")} · {formatNumber(visible.reduce((a, l) => a + l.orders, 0))} pedidos
+                      {plural(groups.length, "produto", "produtos")} · {plural(visible.filter((l) => !l.mixed).length, "variação", "variações")} ·{" "}
+                      {formatNumber(visible.reduce((a, l) => a + l.orders, 0))} pedidos
+                      {!autoOpen && groups.length > 0 && (
+                        <button
+                          type="button"
+                          className="text-action hover:underline"
+                          onClick={() => setOpenGroups(allOpen ? new Set() : new Set(groups.map((g) => g.key)))}
+                        >
+                          {allOpen ? "Fechar todos" : "Abrir todos"}
+                        </button>
+                      )}
                       {filtersOn && (
                         <button type="button" className="text-action hover:underline" onClick={clearFilters}>
                           Limpar filtros
@@ -768,19 +926,37 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                       {allVisibleSelected ? "Desmarcar estes" : "Selecionar estes"}
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {visible.map((lot) => (
-                      <LotCard
-                        key={lot.key}
-                        lot={lot}
-                        selected={selected.has(lot.key)}
-                        onSelect={(v) => toggleSelect(lot.key, v)}
-                        onPrint={() => print([lot.key])}
-                        printing={!!runningJob && !!printingKeys?.includes(lot.key)}
+                  <ul className="space-y-2.5">
+                    {groups.map((g) => (
+                      <ProductRow
+                        key={g.key}
+                        group={g}
+                        open={autoOpen || openGroups.has(g.key)}
+                        onToggle={() =>
+                          setOpenGroups((s) => {
+                            const n = new Set(s);
+                            if (n.has(g.key)) n.delete(g.key);
+                            else n.add(g.key);
+                            return n;
+                          })
+                        }
+                        selected={selected}
+                        onSelect={selectKeys}
+                        onPrint={(keys) => print(keys)}
+                        printingKeys={runningJob ? printingKeys : null}
                         disabled={!!locked || analyzing}
                       />
                     ))}
-                  </div>
+                    {mixedLot && (
+                      <MixedRow
+                        lot={mixedLot}
+                        selected={selected.has(mixedLot.key)}
+                        onSelect={(v) => toggleSelect(mixedLot.key, v)}
+                        onPrint={() => print([mixedLot.key])}
+                        disabled={!!locked || analyzing}
+                      />
+                    )}
+                  </ul>
                 </>
               )}
             </section>
