@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
-import { api, ClientApiError, uploadWithProgress } from "@/lib/client/api";
+import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, type DocFilter } from "@/lib/lots";
 import { LIMITS } from "@/lib/plans";
@@ -346,7 +346,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [separators, setSeparators] = useState(true);
   const [docChoice, setDocChoice] = useState<DocFilter>("ALL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
-  const [confirmDup, setConfirmDup] = useState<{ message: string; keys: string[] } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
@@ -602,11 +601,13 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       return n;
     });
 
-  async function print(keys: string[], confirmDuplicates = false) {
+  async function print(keys: string[]) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
+    // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
+    const tab = window.open("/imprimir", "_blank");
     try {
-      await api(`/api/batches/${batchId}/generate`, {
+      const r = await api<{ job: { id: string } }>(`/api/batches/${batchId}/generate`, {
         method: "POST",
         json: {
           settings: {
@@ -621,18 +622,18 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             docFilter,
             groupByMarketplace: false,
           },
-          confirmDuplicates,
+          // Sem pergunta na hora de imprimir: as repetidas são revisadas no aviso amarelo.
+          confirmDuplicates: true,
         },
       });
-      setConfirmDup(null);
+      if (tab && !tab.closed) tab.location.href = `/imprimir/${r.job.id}`;
+      else toast("O navegador bloqueou a aba de impressão. Use Abrir em 'PDFs gerados' ou permita pop-ups deste site.", "warn");
       setSelected(new Set());
       await load(batchId);
     } catch (err) {
+      tab?.close();
       setPrintingKeys(null);
-      if (err instanceof ClientApiError && err.code === "DUPLICATES_PENDING") {
-        setConfirmDup({ message: err.message, keys });
-        load(batchId);
-      } else toast((err as Error).message, "danger");
+      toast((err as Error).message, "danger");
     }
   }
 
@@ -1042,31 +1043,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
           </div>
         </div>
       )}
-
-      <Modal
-        open={!!confirmDup}
-        onClose={() => setConfirmDup(null)}
-        title="Etiquetas repetidas sem revisão"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                const keys = confirmDup?.keys ?? [];
-                setConfirmDup(null);
-                await bulkDuplicates("REMOVE_PENDING_DUPLICATES");
-                print(keys);
-              }}
-            >
-              Remover repetidas e gerar
-            </Button>
-            <Button onClick={() => confirmDup && print(confirmDup.keys, true)}>Manter e gerar</Button>
-          </>
-        }
-      >
-        <p>{confirmDup?.message}</p>
-        <p className="mt-2">Se mantiver, o mesmo pedido pode ser embalado duas vezes.</p>
-      </Modal>
 
       <Modal
         open={confirmDelete}
