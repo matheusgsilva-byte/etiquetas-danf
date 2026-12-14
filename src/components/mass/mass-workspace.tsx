@@ -270,9 +270,14 @@ function ProductRow({
               disabled={disabled}
             />
           </div>
-          <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
-            <Printer className="size-4" aria-hidden /> Imprimir
-          </Button>
+          {/* Imprime pela variação; o pai só imprime quando o produto tem uma variação só. */}
+          {group.lots.length === 1 ? (
+            <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
+              <Printer className="size-4" aria-hidden /> Imprimir
+            </Button>
+          ) : (
+            <span className="hidden w-[108px] shrink-0 sm:block" aria-hidden />
+          )}
         </div>
       </div>
 
@@ -317,9 +322,18 @@ function ProductRow({
                       disabled={disabled}
                     />
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => onPrint([lot.key])} disabled={disabled}>
-                    <Printer className="size-4" aria-hidden /> Imprimir
-                  </Button>
+                  {group.lots.length > 1 ? (
+                    <Button
+                      size="sm"
+                      variant={lot.printedOrders >= lot.orders ? "secondary" : "primary"}
+                      onClick={() => onPrint([lot.key])}
+                      disabled={disabled}
+                    >
+                      <Printer className="size-4" aria-hidden /> Imprimir
+                    </Button>
+                  ) : (
+                    <span className="hidden w-[108px] shrink-0 sm:block" aria-hidden />
+                  )}
                 </div>
               </li>
             );
