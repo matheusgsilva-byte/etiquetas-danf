@@ -60,12 +60,12 @@ export async function massSummary(orgId: string, startOfToday: Date) {
   const pending: PendingLot[] = [];
   for (const b of batches) {
     const lots = groupLots(b.labels);
-    let printed = 0;
+    // Pedido impresso: alguma página dele (em qualquer lote) já saiu num PDF.
+    const printedSet = new Set(b.labels.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
+    const printed = printedSet.size;
     let lotsPrinted = 0;
     for (const lot of lots) {
-      // Pedido impresso: alguma página dele já saiu num PDF.
-      const printedOrders = new Set(lot.labels.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
-      printed += printedOrders.size;
+      const printedOrders = new Set(lot.labels.map((l) => l.orderRef ?? l.id).filter((k) => printedSet.has(k)));
       if (printedOrders.size >= lot.orders) {
         lotsPrinted++;
         continue;

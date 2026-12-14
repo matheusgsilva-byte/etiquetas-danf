@@ -161,6 +161,29 @@ function TriCheckbox({
   );
 }
 
+/** Campo de número que deixa apagar e digitar de novo (só aplica quando o valor é válido). */
+function NumberInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value !== "" && Number.isFinite(n) && n >= 1) onChange(n);
+      }}
+      onBlur={() => setDraft(String(value))}
+      onFocus={(e) => e.target.select()}
+      className="h-9 w-16 rounded-md border border-line-strong bg-raised px-2 text-center text-base font-semibold text-ink tabular-nums focus:border-action focus:outline-none"
+      aria-label={label}
+    />
+  );
+}
+
 interface ProductGroup {
   key: string;
   title: string;
@@ -829,7 +852,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     }
   }
 
-  async function print(keys: string[], opts: { flat?: boolean; all?: boolean } = {}) {
+  async function print(keys: string[], opts: { flat?: boolean; all?: boolean; pendingOnly?: boolean } = {}) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
     // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
@@ -849,7 +872,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             lotSeparators: opts.flat ? false : separators,
             lotLayout: opts.flat ? "FLAT" : "LOTS",
             // PDF unificado: só os pedidos que ainda não saíram (os já impressos ficam de fora).
-            onlyPending: !!opts.flat && !opts.all,
+            onlyPending: (!!opts.flat && !opts.all) || !!opts.pendingOnly,
             sort: restSort,
             docFilter,
             groupByMarketplace: false,
@@ -967,14 +990,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   </div>
                   <label className="flex items-center gap-2">
                     com mais de
-                    <input
-                      type="number"
-                      min={1}
-                      value={threshold}
-                      onChange={(e) => setThreshold(Number(e.target.value))}
-                      className="h-9 w-16 rounded-md border border-line-strong bg-raised px-2 text-center text-base font-semibold text-ink tabular-nums focus:border-action focus:outline-none"
-                      aria-label="Limite de pedidos para a máquina"
-                    />
+                    <NumberInput value={threshold} onChange={setThreshold} label="Limite de pedidos para a máquina" />
                     pedidos
                   </label>
                 </div>
@@ -987,7 +1003,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     </Button>
                   )}
                   <Button
-                    onClick={() => print(machinePending.map((l) => l.key))}
+                    onClick={() => print(machinePending.map((l) => l.key), { pendingOnly: true })}
                     disabled={!machinePending.length || !!locked || analyzing}
                   >
                     <Printer className="size-4" aria-hidden /> Imprimir lotes ({machinePending.length})
