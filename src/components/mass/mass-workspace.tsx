@@ -1312,9 +1312,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     <div className="grid grid-cols-1 gap-1.5" role="radiogroup" aria-label="O que imprimir">
                       {(
                         [
-                          ["ALL", "Intercalado", "Etiqueta e logo depois o DANFE/declaração de cada pedido", hasLabels && hasDocs],
                           ["LABEL", "Só etiquetas", "Etiquetas de envio", hasLabels],
                           ["DOC", "Só DANFE/declaração", "DANFE ou declaração de conteúdo", hasDocs],
+                          ["ALL", "Intercalado", "Etiqueta e logo depois o DANFE/declaração de cada pedido", hasLabels && hasDocs],
                         ] as const
                       ).map(([value, label, hint, available]) => (
                         <button
