@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { MachineSettings } from "../machine-settings";
 import type { OutputSettings } from "../output-settings";
 import type { Limits } from "../plans";
 import { api } from "./api";
@@ -14,6 +15,7 @@ export interface Me {
     retentionDays: number;
     deleteSourcesAfterGeneration: boolean;
     defaultSettings: OutputSettings;
+    machine: MachineSettings;
   };
   limits: Limits;
   usage: { labelsThisMonth: number; storageBytes: number; members: number };

@@ -80,6 +80,12 @@ model Organization {
   /// Apaga os PDFs de origem assim que o PDF unificado é gerado (minimização de dados).
   deleteSourcesAfterGeneration Boolean  @default(false)
   defaultSettings              Json?
+  /// Impressão em massa: vai para a máquina quem tem mais pedidos que isto.
+  massThreshold                Int      @default(30)
+  /// VARIATION (pedidos de cada variação) ou PRODUCT (soma das variações do produto).
+  massCountBy                  String   @default("VARIATION")
+  /// Senha para mudar as regras da máquina (bcrypt). Sem senha: só admin muda.
+  massPinHash                  String?
   createdAt                    DateTime @default(now())
   updatedAt                    DateTime @updatedAt
 

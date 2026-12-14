@@ -1,0 +1,3 @@
+ALTER TABLE "Organization" ADD COLUMN "massThreshold" INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE "Organization" ADD COLUMN "massCountBy" TEXT NOT NULL DEFAULT 'VARIATION';
+ALTER TABLE "Organization" ADD COLUMN "massPinHash" TEXT;

@@ -131,6 +131,70 @@ function Team({ canManage }: { canManage: boolean }) {
   );
 }
 
+/** Senha que protege a regra da máquina de embalar (só admin troca, confirmando o próprio login). */
+function MachinePin({ canManage, hasPin, onDone }: { canManage: boolean; hasPin: boolean; onDone: () => void }) {
+  const toast = useToast();
+  const [account, setAccount] = useState("");
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (pin.trim().length < 4) return setError("A senha deve ter pelo menos 4 caracteres.");
+    if (pin !== pin2) return setError("As senhas não são iguais.");
+    setSaving(true);
+    try {
+      await api("/api/org/machine/reset-pin", { method: "POST", json: { accountPassword: account, newPin: pin } });
+      setAccount("");
+      setPin("");
+      setPin2("");
+      toast(hasPin ? "Senha da máquina trocada." : "Senha da máquina criada.");
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Card
+      title="Senha da máquina de embalar"
+      description="Protege a regra de quais pedidos vão para a máquina (por variação ou total do produto, e o número de pedidos)."
+    >
+      <p className="mb-4 text-sm">
+        {hasPin ? (
+          <Badge tone="ok">Senha criada</Badge>
+        ) : (
+          <Badge tone="warn">Sem senha: só administradores mudam a regra</Badge>
+        )}
+      </p>
+      {canManage ? (
+        <form onSubmit={submit} className="grid max-w-md gap-3">
+          <Field label="Sua senha de login" htmlFor="pin-account">
+            <Input id="pin-account" type="password" autoComplete="current-password" value={account} onChange={(e) => setAccount(e.target.value)} required />
+          </Field>
+          <Field label={hasPin ? "Nova senha da máquina" : "Senha da máquina"} htmlFor="pin-new">
+            <Input id="pin-new" type="password" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value)} required />
+          </Field>
+          <Field label="Repita a senha" htmlFor="pin-new2">
+            <Input id="pin-new2" type="password" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(e.target.value)} required />
+          </Field>
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <div>
+            <Button type="submit" variant="secondary" loading={saving}>
+              {hasPin ? "Trocar senha" : "Criar senha"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="text-sm text-ink-soft">Só administradores criam ou trocam esta senha.</p>
+      )}
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const toast = useToast();
   const { me, error, reload } = useMe();
@@ -240,6 +304,8 @@ export default function SettingsPage() {
 
           <Team canManage={canManage} />
         </div>
+
+        <MachinePin canManage={canManage} hasPin={me.org.machine.hasPin} onDone={reload} />
 
         <Card title="Impressão padrão" description="Usada ao iniciar cada nova unificação. Pode ser ajustada em cada lote.">
           <SettingsPanel settings={defaults} onChange={(p) => setDefaults(normalizeSettings({ ...defaults, ...p }))} locked={!canManage} />

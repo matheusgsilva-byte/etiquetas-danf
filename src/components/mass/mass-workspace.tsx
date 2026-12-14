@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, Layers, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
@@ -530,6 +530,113 @@ function MissingNote({ items, docFilter }: { items: { ref: string; key: string; 
   );
 }
 
+/** Mudar a regra da máquina: pede a senha (ou cria a primeira, se for admin). */
+function MachineSettingsModal({
+  current,
+  onClose,
+  onSaved,
+}: {
+  current: { threshold: number; countBy: "VARIATION" | "PRODUCT"; hasPin: boolean };
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [countBy, setCountBy] = useState(current.countBy);
+  const [threshold, setThreshold] = useState(current.threshold);
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const creating = !current.hasPin;
+  async function save() {
+    setError(null);
+    if (creating && pin.trim().length < 4) return setError("A senha deve ter pelo menos 4 caracteres.");
+    if (creating && pin !== pin2) return setError("As senhas não são iguais.");
+    if (!creating && !pin) return setError("Digite a senha.");
+    setSaving(true);
+    try {
+      await api("/api/org/machine", {
+        method: "PUT",
+        json: { threshold, countBy, ...(creating ? { newPin: pin } : { pin }) },
+      });
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  const field = "h-10 w-full rounded-lg border border-line-strong bg-raised px-3 text-[15px] focus:border-action focus:outline-none";
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Regra da máquina de embalar"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button onClick={save} loading={saving}>
+            Salvar
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <p className="text-sm text-ink-soft">Vale para todas as impressões em massa da empresa.</p>
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Contar pedidos</p>
+          <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="radiogroup" aria-label="Contar pedidos por">
+            {(
+              [
+                ["VARIATION", "Por variação"],
+                ["PRODUCT", "Total do produto"],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={countBy === v}
+                onClick={() => setCountBy(v)}
+                className={cx("h-8 rounded-md px-3", countBy === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          Vai para a máquina com mais de
+          <NumberInput value={threshold} onChange={setThreshold} label="Limite de pedidos para a máquina" />
+          pedidos
+        </label>
+        <div className="space-y-2 border-t border-line pt-4">
+          {creating ? (
+            <>
+              <p className="text-sm text-ink-soft">
+                Crie uma senha para esta regra. Depois, só quem souber a senha consegue mudar.
+              </p>
+              <input type="password" autoComplete="new-password" placeholder="Nova senha (mínimo 4 caracteres)" value={pin} onChange={(e) => setPin(e.target.value)} className={field} aria-label="Nova senha" />
+              <input type="password" autoComplete="new-password" placeholder="Repita a senha" value={pin2} onChange={(e) => setPin2(e.target.value)} className={field} aria-label="Repita a senha" />
+            </>
+          ) : (
+            <input type="password" autoComplete="off" autoFocus placeholder="Senha da máquina" value={pin} onChange={(e) => setPin(e.target.value)} className={field} aria-label="Senha da máquina" />
+          )}
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <button type="submit" hidden />
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: string | null; emptyExtra?: React.ReactNode }) {
   const router = useRouter();
   const toast = useToast();
@@ -547,32 +654,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [sortBy, setSortBy] = useState<SortBy>("SIZE");
   const [show, setShow] = useState<Show>("TODO");
   const [separators, setSeparators] = useState(true);
-  /** Variações com mais pedidos que isto vão para a máquina; o resto é unificado. */
-  const [threshold, setThresholdState] = useState(30);
   const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("SKU");
-  /** VARIATION: conta os pedidos de cada variação; PRODUCT: soma todas as variações do produto. */
-  const [countBy, setCountByState] = useState<"VARIATION" | "PRODUCT">("VARIATION");
-  useEffect(() => {
-    try {
-      const v = Number(localStorage.getItem("lh-mass-threshold"));
-      if (v >= 1) setThresholdState(v);
-      const c = localStorage.getItem("lh-mass-count-by");
-      if (c === "PRODUCT" || c === "VARIATION") setCountByState(c);
-    } catch {}
-  }, []);
-  const setCountBy = (c: "VARIATION" | "PRODUCT") => {
-    setCountByState(c);
-    try {
-      localStorage.setItem("lh-mass-count-by", c);
-    } catch {}
-  };
-  const setThreshold = (v: number) => {
-    const n = Math.max(1, Math.min(9999, Math.round(v) || 1));
-    setThresholdState(n);
-    try {
-      localStorage.setItem("lh-mass-threshold", String(n));
-    } catch {}
-  };
+  const [editMachine, setEditMachine] = useState(false);
   const [docChoice, setDocChoice] = useState<DocFilter>("LABEL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -603,6 +686,10 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
   const files = data?.files ?? [];
   const labels = useMemo(() => data?.labels ?? [], [data]);
+  // Regras da máquina: da empresa, iguais para todos (mudar exige senha).
+  const machine = data?.machine ?? { threshold: 30, countBy: "VARIATION" as const, hasPin: false };
+  const threshold = machine.threshold;
+  const countBy = machine.countBy;
   const jobs = useMemo(() => data?.jobs ?? [], [data]);
   const runningJob = jobs.find((j) => j.status === "QUEUED" || j.status === "PROCESSING") ?? null;
   const analyzing = files.some((f) => f.status === "PENDING" || f.status === "ANALYZING");
@@ -1026,31 +1113,20 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               }
               warning={<MissingNote items={machineMissing} docFilter={docFilter} />}
               controls={
-                <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-                  <div className="inline-flex rounded-lg border border-line bg-raised p-0.5" role="radiogroup" aria-label="Contar pedidos por">
-                    {(
-                      [
-                        ["VARIATION", "Por variação"],
-                        ["PRODUCT", "Total do produto"],
-                      ] as const
-                    ).map(([v, label]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={countBy === v}
-                        onClick={() => setCountBy(v)}
-                        className={cx("h-8 rounded-md px-3", countBy === v ? "bg-ink text-paper" : "hover:text-ink")}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="flex items-center gap-2">
-                    com mais de
-                    <NumberInput value={threshold} onChange={setThreshold} label="Limite de pedidos para a máquina" />
-                    pedidos
-                  </label>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
+                  <span>
+                    {countBy === "PRODUCT" ? "Produtos" : "Variações"} com mais de{" "}
+                    <strong className="figure text-base text-ink">{threshold}</strong> pedidos
+                    <span className="text-ink-faint"> · {countBy === "PRODUCT" ? "total do produto" : "por variação"}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditMachine(true)}
+                    className="flex items-center gap-1 text-action hover:underline"
+                    title="Mudar a regra da máquina (pede senha)"
+                  >
+                    <Lock className="size-3.5" aria-hidden /> Alterar
+                  </button>
                 </div>
               }
               actions={
@@ -1471,6 +1547,18 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             </div>
           </div>
         </div>
+      )}
+
+      {editMachine && (
+        <MachineSettingsModal
+          current={machine}
+          onClose={() => setEditMachine(false)}
+          onSaved={() => {
+            setEditMachine(false);
+            if (batchId) load(batchId);
+            toast("Regra da máquina atualizada.");
+          }}
+        />
       )}
 
       <Modal

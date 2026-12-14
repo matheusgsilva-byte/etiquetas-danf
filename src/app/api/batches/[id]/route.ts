@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiError, json, parseBody, requireSession, route, type IdParams } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { machineSettings } from "@/lib/machine-settings";
 import { outputSettingsSchema, normalizeSettings } from "@/lib/output-settings";
 import { serializeBatch, serializeFile, serializeJob, serializeLabel } from "@/lib/serializers";
 import { keys, storage } from "@/lib/storage";
@@ -30,6 +31,8 @@ export const GET = route(async (_req, { params }: IdParams) => {
     job: job ? serializeJob(job) : null,
     // Impressão em massa: histórico das impressões deste lote (quais lotes já saíram).
     jobs: batch.kind === "MASS" ? jobs.map(serializeJob) : undefined,
+    // Regras da máquina de embalar (da empresa; mudar exige senha).
+    machine: batch.kind === "MASS" ? machineSettings(s.org) : undefined,
   });
 });
 
