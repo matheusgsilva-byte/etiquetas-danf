@@ -4,6 +4,9 @@
  * Usa a mesma regra da tela (por variação ou total do produto, acima de N).
  */
 import { compact, groupLots, MIXED_LOT, type LotLabel } from "./lots";
+import { fixBrokenWords } from "./pdf/sku";
+
+const clean = (s: string | null) => (s ? fixBrokenWords(s.replace(/\s+/g, " ").trim()) : s);
 
 export interface PickLabel extends LotLabel {
   description: string | null;
@@ -44,7 +47,7 @@ export interface PickList {
   variations: number;
 }
 
-const titleOf = (l: PickLabel) => l.description ?? l.sku ?? "Produto sem descrição";
+const titleOf = (l: PickLabel) => clean(l.description) ?? l.sku ?? "Produto sem descrição";
 const byText = (a: string | null, b: string | null) =>
   (a ?? "￿").localeCompare(b ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" });
 
@@ -78,7 +81,7 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
     const units = orders * (first.quantity ?? 1);
     p.rows.push({
       key: g.key,
-      variation: first.variation,
+      variation: clean(first.variation),
       sku: first.sku,
       quantity: first.quantity,
       orders,

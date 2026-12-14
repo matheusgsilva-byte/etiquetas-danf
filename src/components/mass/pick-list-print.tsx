@@ -59,7 +59,6 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
               <th className="w-8 py-1.5" />
               <th className="py-1.5 text-left">Variação</th>
               <th className="py-1.5 text-left">SKU</th>
-              <th className="py-1.5 pl-3 text-right">Qtd./pedido</th>
               <th className="py-1.5 pl-3 text-right">Pedidos</th>
               <th className="py-1.5 pl-3 text-right">Separar</th>
             </tr>
@@ -67,7 +66,7 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
           {list.products.map((p) => (
             <tbody key={p.title}>
               <tr className="border-t-2 border-black">
-                <th colSpan={4} className="pt-2.5 pb-1 text-left text-[14px] font-bold">
+                <th colSpan={3} className="pt-2.5 pb-1 text-left text-[14px] font-bold">
                   {p.title}
                 </th>
                 <td className="pt-2.5 pb-1 text-right tabular-nums">{formatNumber(p.orders)}</td>
@@ -80,7 +79,6 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
                   </td>
                   <td className="py-1.5 font-semibold">{r.variation ?? "Sem variação"}</td>
                   <td className="py-1.5 pr-2 break-all">{r.sku ?? "—"}</td>
-                  <td className="py-1.5 text-right tabular-nums">{r.quantity ?? "—"}</td>
                   <td className="py-1.5 text-right tabular-nums">{formatNumber(r.orders)}</td>
                   <td className="py-1.5 text-right text-[15px] font-bold tabular-nums">{formatNumber(r.units)}</td>
                 </tr>
@@ -146,11 +144,7 @@ function PickLabels({ name, list }: { name: string; list: ReturnType<typeof buil
             <div className="my-[3mm] border-t-[0.8mm] border-black" />
             <p className="text-[19pt] leading-tight font-bold">{r.variation ?? "Sem variação"}</p>
             <p className="mt-[2mm] line-clamp-4 text-[13pt] leading-snug font-bold">{r.title}</p>
-            <p className="mt-[2mm] text-[11pt] leading-snug break-all">
-              SKU: {r.sku ?? "—"}
-              <br />
-              Quantidade por pedido: {r.quantity ?? "—"}
-            </p>
+            <p className="mt-[2mm] text-[11pt] leading-snug break-all">SKU: {r.sku ?? "—"}</p>
             <p className="mt-auto pb-[4mm] text-[9pt] text-neutral-600">
               LabelHub · {name} · {i + 2}/{total}
             </p>

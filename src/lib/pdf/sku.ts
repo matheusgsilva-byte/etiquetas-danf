@@ -38,7 +38,8 @@ const WRAP_WORDS = new Set(
 );
 const bare = (w: string) => w.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-function fixBrokenWords(text: string): string {
+/** Cola palavras cortadas na quebra de linha ("UNIDA DES" → "UNIDADES"). Também serve para textos já salvos. */
+export function fixBrokenWords(text: string): string {
   const tokens = text.split(" ");
   const out: string[] = [];
   for (let i = 0; i < tokens.length; i++) {

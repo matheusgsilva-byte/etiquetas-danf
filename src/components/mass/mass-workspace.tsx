@@ -7,6 +7,7 @@ import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { buildPickList, type MachineRule } from "@/lib/picking";
+import { fixBrokenWords } from "@/lib/pdf/sku";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
@@ -300,10 +301,9 @@ function ProductRow({
                   label={`Selecionar ${f.variation ?? "variação"}`}
                 />
                 <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-                  <p className="text-sm font-medium text-action">{f.variation ?? "Sem variação"}</p>
+                  <p className="text-sm font-medium text-action">{f.variation ? fixBrokenWords(f.variation) : "Sem variação"}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
-                    {f.quantity != null && <span>{plural(f.quantity, "unidade", "unidades")} por pedido</span>}
-                    {f.sku && <span className="break-all">SKU {f.sku}</span>}
+                                        {f.sku && <span className="break-all">SKU {f.sku}</span>}
                     {lot.stores.length > 0 && <span>{lot.stores.join(", ")}</span>}
                     {lot.hasLabel && lot.hasDoc && <span className="text-ok">Etiqueta + DANFE</span>}
                   </p>
@@ -731,7 +731,6 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
               <tr>
                 <th className="px-5 py-2 text-left font-medium">Variação</th>
                 <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">SKU</th>
-                <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Qtd. por pedido</th>
                 <th className="px-3 py-2 text-right font-medium">Pedidos</th>
                 <th className="px-5 py-2 text-right font-medium">Separar</th>
               </tr>
@@ -739,7 +738,7 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
             {list.products.map((p) => (
               <tbody key={p.title} className="border-b border-line last:border-0">
                 <tr className="bg-paper/40">
-                  <th colSpan={5} className="px-5 pt-3 pb-1.5 text-left font-normal">
+                  <th colSpan={4} className="px-5 pt-3 pb-1.5 text-left font-normal">
                     <span className="flex flex-wrap items-baseline justify-between gap-x-4">
                       <span className="text-[15px] font-semibold">{p.title}</span>
                       <span className="text-ink-soft tabular-nums">
@@ -755,7 +754,6 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
                       <span className="block text-xs break-all text-ink-faint sm:hidden">{r.sku ?? ""}</span>
                     </td>
                     <td className="hidden px-3 py-2 break-all text-ink-soft sm:table-cell">{r.sku ?? "—"}</td>
-                    <td className="hidden px-3 py-2 text-right text-ink-soft tabular-nums sm:table-cell">{r.quantity ?? "—"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(r.orders)}</td>
                     <td className="figure px-5 py-2 text-right text-lg font-semibold tabular-nums">{formatNumber(r.units)}</td>
                   </tr>
@@ -1008,7 +1006,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     const map = new Map<string, ProductGroup>();
     for (const l of visible) {
       if (!toMachine(l)) continue;
-      const title = l.first.description ?? l.first.sku ?? "Produto sem descrição";
+      const title = fixBrokenWords(l.first.description ?? l.first.sku ?? "Produto sem descrição");
       const key = norm(title);
       let g = map.get(key);
       if (!g) {

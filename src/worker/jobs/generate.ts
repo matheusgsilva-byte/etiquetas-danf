@@ -12,6 +12,7 @@ import { audit } from "../../lib/audit";
 import { recordPrintedKeys } from "../../lib/batch-service";
 import { db } from "../../lib/db";
 import { groupByMarketplace, sortLabels } from "../../lib/labels";
+import { fixBrokenWords } from "../../lib/pdf/sku";
 import { groupLots, interleaveOrders, matchesDocFilter, MIXED_LOT, pendingOrdersOnly } from "../../lib/lots";
 import { marketplaceName } from "../../lib/marketplaces";
 import { normalizeSettings } from "../../lib/output-settings";
@@ -100,7 +101,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
         const mixed = lot.key === MIXED_LOT;
         const separator: ComposeEntry = {
           kind: "separator",
-          title: mixed ? "Pedidos com itens diferentes (embalar manualmente)" : (first.description ?? first.sku ?? "Produto"),
+          title: mixed ? "Pedidos com itens diferentes (embalar manualmente)" : fixBrokenWords(first.description ?? first.sku ?? "Produto"),
           subtitle: `LabelHub - ${job.batch.name}`,
           lot: {
             count: lot.orders,
@@ -108,8 +109,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
               ? ["Cada pedido deste grupo tem mais de um produto ou não teve a tabela de itens lida."]
               : [
                   first.sku ? `SKU: ${first.sku}` : "",
-                  first.variation ? `Variação: ${first.variation}` : "",
-                  first.quantity != null ? `Quantidade por pedido: ${first.quantity}` : "",
+                  first.variation ? `Variação: ${fixBrokenWords(first.variation)}` : "",
                   stores ? `Lojas: ${stores}` : "",
                 ].filter(Boolean),
           },
