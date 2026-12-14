@@ -638,7 +638,20 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const selectedLots = lots.filter((l) => selected.has(l.key));
   const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
   const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
-  const allVisibleSelected = groups.length > 0 && groups.every((g) => g.lots.every((l) => selected.has(l.key)));
+  const selectedPrinted = selectedLots.filter((l) => l.printedOrders > 0);
+  const selectedPrintedOrders = selectedPrinted.reduce((a, l) => a + l.printedOrders, 0);
+  /** Seleciona as variações da lista (com os filtros atuais): todas, só as não impressas ou só as impressas. */
+  const selectVisible = (which: "ALL" | "TODO" | "PRINTED") =>
+    setSelected(() => {
+      const all = groups.flatMap((g) => g.lots);
+      const pick =
+        which === "ALL"
+          ? all
+          : which === "TODO"
+            ? all.filter((l) => l.printedOrders < l.orders)
+            : all.filter((l) => l.printedOrders > 0);
+      return new Set(pick.map((l) => l.key));
+    });
   const pendingDup = labels.filter((l) => l.duplicateType && l.duplicateDecision === "PENDING");
   const totalOrders = countOrders(labels.filter((l) => !l.excluded));
   const realLots = lots.filter((l) => !l.mixed);
@@ -669,7 +682,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     }
   }
 
-  async function print(keys: string[], opts: { flat?: boolean } = {}) {
+  async function print(keys: string[], opts: { flat?: boolean; all?: boolean } = {}) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
     // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
@@ -689,7 +702,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             lotSeparators: opts.flat ? false : separators,
             lotLayout: opts.flat ? "FLAT" : "LOTS",
             // PDF unificado: só os pedidos que ainda não saíram (os já impressos ficam de fora).
-            onlyPending: !!opts.flat,
+            onlyPending: !!opts.flat && !opts.all,
             sort: restSort,
             docFilter,
             groupByMarketplace: false,
@@ -1060,23 +1073,35 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                         </button>
                       )}
                     </span>
-                    <button
-                      type="button"
-                      className="text-action hover:underline disabled:opacity-50"
-                      disabled={locked}
-                      onClick={() =>
-                        setSelected((s) => {
-                          const n = new Set(s);
-                          for (const l of groups.flatMap((g) => g.lots)) {
-                            if (allVisibleSelected) n.delete(l.key);
-                            else n.add(l.key);
-                          }
-                          return n;
-                        })
-                      }
-                    >
-                      {allVisibleSelected ? "Desmarcar estes" : "Selecionar estes"}
-                    </button>
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-ink-faint">Selecionar:</span>
+                      {(
+                        [
+                          ["ALL", "Todos"],
+                          ["TODO", "Não impressos"],
+                          ["PRINTED", "Impressos"],
+                        ] as const
+                      ).map(([v, label]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          className="text-action hover:underline disabled:opacity-50"
+                          disabled={!!locked}
+                          onClick={() => selectVisible(v)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      {selected.size > 0 && (
+                        <button
+                          type="button"
+                          className="text-ink-soft hover:text-ink hover:underline"
+                          onClick={() => setSelected(new Set())}
+                        >
+                          Nenhum
+                        </button>
+                      )}
+                    </span>
                   </div>
                   <ul className="space-y-2.5">
                     {groups.map((g) => (
@@ -1170,16 +1195,36 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 lg:pl-64">
           <div className="glass flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-action/50 px-5 py-3 shadow-[0_20px_60px_-20px_var(--color-action)]">
             <p className="text-sm">
-              <strong className="figure text-lg">{plural(selectedLots.length, "lote", "lotes")}</strong>{" "}
+              <strong className="figure text-lg">{plural(selectedLots.length, "variação", "variações")}</strong>{" "}
               <span className="text-ink-soft">
                 · {plural(selectedOrders, "pedido", "pedidos")} · {plural(selectedLabels, "página", "páginas")}
               </span>
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
                 Limpar
               </Button>
-              <Button onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
+              {selectedPrintedOrders > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => unprint(selectedPrinted.map((l) => l.key))}
+                  disabled={!!locked || analyzing || unprinting}
+                  title="Os pedidos voltam para a fila, para imprimir de novo"
+                >
+                  {unprinting ? <Spinner /> : null} Desmarcar impressão ({formatNumber(selectedPrintedOrders)})
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => print(selectedLots.map((l) => l.key), { flat: true, all: true })}
+                disabled={!!locked || analyzing}
+                title="Todos os pedidos selecionados num PDF só, sem folhas de início, como no Unificador"
+              >
+                <Layers className="size-4" aria-hidden /> PDF unificado
+              </Button>
+              <Button size="sm" onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
                 <Printer className="size-4" aria-hidden /> Gerar PDF dos lotes
               </Button>
             </div>
