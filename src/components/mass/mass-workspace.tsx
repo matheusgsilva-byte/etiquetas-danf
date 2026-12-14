@@ -73,7 +73,29 @@ interface LotView {
 }
 
 /** Situação de impressão de um conjunto de pedidos. */
-function PrintStatus({ orders, printed, printedAt }: { orders: number; printed: number; printedAt: string | null }) {
+function PrintStatus({
+  orders,
+  printed,
+  printedAt,
+  onUnprint,
+  disabled,
+}: {
+  orders: number;
+  printed: number;
+  printedAt: string | null;
+  onUnprint?: () => void;
+  disabled?: boolean;
+}) {
+  const unmark = onUnprint && printed > 0 && (
+    <button
+      type="button"
+      onClick={onUnprint}
+      disabled={disabled}
+      className="mt-0.5 block text-[11px] text-ink-faint underline-offset-2 hover:text-action hover:underline disabled:opacity-50"
+    >
+      Desmarcar impresso
+    </button>
+  );
   if (printedAt && printed >= orders) {
     return (
       <span className="flex items-start gap-1 text-xs leading-tight text-ok">
@@ -81,6 +103,7 @@ function PrintStatus({ orders, printed, printedAt }: { orders: number; printed: 
         <span>
           Impresso
           <span className="block tabular-nums">{formatDateTime(printedAt)}</span>
+          {unmark}
         </span>
       </span>
     );
@@ -89,6 +112,7 @@ function PrintStatus({ orders, printed, printedAt }: { orders: number; printed: 
     return (
       <span className="text-xs whitespace-nowrap text-tape-ink">
         {printed} de {orders} impressos
+        {unmark}
       </span>
     );
   }
@@ -145,6 +169,7 @@ function ProductRow({
   selected,
   onSelect,
   onPrint,
+  onUnprint,
   printingKeys,
   disabled,
 }: {
@@ -154,6 +179,7 @@ function ProductRow({
   selected: Set<string>;
   onSelect: (keys: string[], v: boolean) => void;
   onPrint: (keys: string[]) => void;
+  onUnprint: (keys: string[]) => void;
   printingKeys: string[] | null;
   disabled: boolean;
 }) {
@@ -201,7 +227,13 @@ function ProductRow({
             <span className="text-xs text-ink-faint">{group.orders === 1 ? "pedido" : "pedidos"}</span>
           </div>
           <div className="hidden w-32 shrink-0 md:block">
-            <PrintStatus orders={group.orders} printed={group.printed} printedAt={group.printedAt} />
+            <PrintStatus
+              orders={group.orders}
+              printed={group.printed}
+              printedAt={group.printedAt}
+              onUnprint={() => onUnprint(keys)}
+              disabled={disabled}
+            />
           </div>
           <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
             <Printer className="size-4" aria-hidden /> Imprimir
@@ -242,7 +274,13 @@ function ProductRow({
                     <span className="text-[11px] text-ink-faint">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
                   </div>
                   <div className="hidden w-32 shrink-0 md:block">
-                    <PrintStatus orders={lot.orders} printed={lot.printedOrders} printedAt={lot.printedAt} />
+                    <PrintStatus
+                      orders={lot.orders}
+                      printed={lot.printedOrders}
+                      printedAt={lot.printedAt}
+                      onUnprint={() => onUnprint([lot.key])}
+                      disabled={disabled}
+                    />
                   </div>
                   <Button size="sm" variant="secondary" onClick={() => onPrint([lot.key])} disabled={disabled}>
                     <Printer className="size-4" aria-hidden /> Imprimir
@@ -574,6 +612,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const restPending = restLots.filter((l) => l.printedOrders < l.orders);
   const restOrders = restLots.reduce((a, l) => a + l.orders, 0);
   const restPendingOrders = restPending.reduce((a, l) => a + l.orders - l.printedOrders, 0);
+  const restPrinted = restLots.filter((l) => l.printedOrders > 0);
+  const restPrintedOrders = restPrinted.reduce((a, l) => a + l.printedOrders, 0);
   // Páginas que vão sair no PDF unificado (um pedido pode ter DANFE de 2 ou mais páginas).
   const restPendingPages = pendingOrdersOnly(restPending.flatMap((l) => l.labels)).filter(
     (l) => !l.excluded && matchesDocFilter(l, docFilter),
@@ -612,6 +652,22 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       else n.delete(key);
       return n;
     });
+
+  const [unprinting, setUnprinting] = useState(false);
+  /** Tira a marcação de impresso (para imprimir de novo, no unificado ou na máquina). */
+  async function unprint(keys: string[]) {
+    if (!batchId || !keys.length) return;
+    setUnprinting(true);
+    try {
+      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: keys } });
+      await load(batchId);
+      toast("Marcação de impresso removida. Esses pedidos voltam para a fila.");
+    } catch (err) {
+      toast((err as Error).message, "danger");
+    } finally {
+      setUnprinting(false);
+    }
+  }
 
   async function print(keys: string[], opts: { flat?: boolean } = {}) {
     if (!batchId || !keys.length) return;
@@ -753,7 +809,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   {restPendingOrders
                     ? `${plural(restPendingOrders, "pedido", "pedidos")} (${plural(restPendingPages, "página", "páginas")}) fora da máquina (${countBy === "PRODUCT" ? "produtos" : "variações"} com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
                     : restOrders
-                      ? "Todo o restante já foi impresso."
+                      ? "Todo o restante já foi impresso. Para imprimir de novo, desmarque os impressos."
                       : `${countBy === "PRODUCT" ? "Todos os produtos" : "Todas as variações"} têm mais de ${threshold} pedidos: tudo vai para a máquina.`}
                 </p>
               </div>
@@ -770,6 +826,17 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   <option value="UPLOAD">Ordem de envio</option>
                 </Select>
               </label>
+              {restPrintedOrders > 0 && (
+                <Button
+                  variant="secondary"
+                  onClick={() => unprint(restPrinted.map((l) => l.key))}
+                  disabled={!!locked || analyzing || unprinting}
+                  className="self-end"
+                  title="Os pedidos já impressos voltam para o PDF unificado"
+                >
+                  {unprinting ? <Spinner /> : null} Desmarcar impressos ({formatNumber(restPrintedOrders)})
+                </Button>
+              )}
               <Button
                 onClick={() => print(restPending.map((l) => l.key), { flat: true })}
                 disabled={!restPending.length || !!locked || analyzing}
@@ -1028,6 +1095,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                         selected={selected}
                         onSelect={selectKeys}
                         onPrint={(keys) => print(keys)}
+                        onUnprint={(keys) => unprint(keys)}
                         printingKeys={runningJob ? printingKeys : null}
                         disabled={!!locked || analyzing}
                       />
