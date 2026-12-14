@@ -530,82 +530,6 @@ function MissingNote({ items, docFilter }: { items: { ref: string; key: string; 
   );
 }
 
-/** Confirma uma ação protegida pedindo a senha da máquina. */
-function PinPrompt({
-  title,
-  message,
-  needPin,
-  action,
-  onClose,
-  onConfirm,
-}: {
-  title: string;
-  message: string;
-  needPin: boolean;
-  action: string;
-  onClose: () => void;
-  onConfirm: (pin: string) => Promise<void>;
-}) {
-  const [pin, setPin] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit() {
-    if (needPin && !pin) return setError("Digite a senha.");
-    setBusy(true);
-    setError(null);
-    try {
-      await onConfirm(pin);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={title}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancelar
-          </Button>
-          <Button onClick={submit} loading={busy}>
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <p className="text-sm text-ink-soft">{message}</p>
-        {needPin ? (
-          <input
-            type="password"
-            autoComplete="off"
-            autoFocus
-            placeholder="Senha da máquina"
-            value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            className="h-10 w-full rounded-lg border border-line-strong bg-raised px-3 text-[15px] focus:border-action focus:outline-none"
-            aria-label="Senha da máquina"
-          />
-        ) : (
-          <p className="text-sm text-ink-soft">Ainda não há senha da máquina: só administradores podem desmarcar. Crie a senha em Configurações.</p>
-        )}
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <button type="submit" hidden />
-      </form>
-    </Modal>
-  );
-}
-
 /** Mudar a regra da máquina: pede a senha (ou cria a primeira, se for admin). */
 function MachineSettingsModal({
   current,
@@ -1058,20 +982,15 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
   const [unprinting, setUnprinting] = useState(false);
   /** Tira a marcação de impresso (para imprimir de novo, no unificado ou na máquina). */
-  /** Desmarcar pede a senha da máquina (abre a janela; a chamada vai em doUnprint). */
-  const [unprintKeys, setUnprintKeys] = useState<string[] | null>(null);
-  function unprint(keys: string[]) {
+  async function unprint(keys: string[]) {
     if (!batchId || !keys.length) return;
-    setUnprintKeys(keys);
-  }
-  async function doUnprint(pin: string) {
-    if (!batchId || !unprintKeys) return;
     setUnprinting(true);
     try {
-      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: unprintKeys, pin } });
-      setUnprintKeys(null);
+      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: keys } });
       await load(batchId);
       toast("Marcação de impresso removida. Esses pedidos voltam para a fila.");
+    } catch (err) {
+      toast((err as Error).message, "danger");
     } finally {
       setUnprinting(false);
     }
@@ -1630,20 +1549,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         </div>
       )}
 
-      {unprintKeys && (
-        <PinPrompt
-          title="Desmarcar impressos"
-          message={`${plural(
-            lots.filter((l) => unprintKeys.includes(l.key)).reduce((n, l) => n + l.printedOrders, 0),
-            "pedido impresso volta",
-            "pedidos impressos voltam",
-          )} para a fila, para imprimir de novo.`}
-          needPin={machine.hasPin}
-          action="Desmarcar"
-          onClose={() => setUnprintKeys(null)}
-          onConfirm={doUnprint}
-        />
-      )}
       {editMachine && (
         <MachineSettingsModal
           current={machine}
