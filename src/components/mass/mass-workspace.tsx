@@ -512,7 +512,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       localStorage.setItem("lh-mass-threshold", String(n));
     } catch {}
   };
-  const [docChoice, setDocChoice] = useState<DocFilter>("ALL");
+  const [docChoice, setDocChoice] = useState<DocFilter>("LABEL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
