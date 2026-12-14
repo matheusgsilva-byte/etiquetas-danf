@@ -10,10 +10,10 @@ export default async function PickListPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ todos?: string }>;
+  searchParams: Promise<{ todos?: string; formato?: string }>;
 }) {
   if (!(await getSession())) redirect("/login");
   const { id } = await params;
-  const { todos } = await searchParams;
-  return <PickListPrint batchId={id} all={todos === "1"} />;
+  const { todos, formato } = await searchParams;
+  return <PickListPrint batchId={id} all={todos === "1"} format={formato === "a4" ? "A4" : "10x15"} />;
 }

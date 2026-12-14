@@ -697,14 +697,26 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
             </button>
           ))}
         </div>
-        <a
-          href={`/separacao/${batchId}${pendingOnly ? "" : "?todos=1"}`}
-          target="_blank"
-          rel="noopener"
-          className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
-        >
-          <Printer className="size-4" aria-hidden /> Imprimir lista
-        </a>
+        <div className="flex gap-2">
+          <a
+            href={`/separacao/${batchId}?formato=10x15${pendingOnly ? "" : "&todos=1"}`}
+            target="_blank"
+            rel="noopener"
+            title="Uma etiqueta por variação, na impressora térmica"
+            className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
+          >
+            <Printer className="size-4" aria-hidden /> Imprimir 10×15
+          </a>
+          <a
+            href={`/separacao/${batchId}?formato=a4${pendingOnly ? "" : "&todos=1"}`}
+            target="_blank"
+            rel="noopener"
+            title="Lista completa em folha A4"
+            className={cx(buttonClass("ghost", "sm"), !list.products.length && "pointer-events-none opacity-50")}
+          >
+            Folha A4
+          </a>
+        </div>
         {list.products.length > 0 && (
           <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-sm text-action hover:underline">
             <ChevronRight className={cx("size-4 transition-transform", open && "rotate-90")} aria-hidden />

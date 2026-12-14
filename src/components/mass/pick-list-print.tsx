@@ -7,7 +7,7 @@ import { buildPickList } from "@/lib/picking";
 import type { BatchDetail } from "../unify/types";
 
 /** Lista de separação em folha A4, com caixinhas para ir marcando no estoque. */
-export function PickListPrint({ batchId, all }: { batchId: string; all: boolean }) {
+export function PickListPrint({ batchId, all, format }: { batchId: string; all: boolean; format: "A4" | "10x15" }) {
   const [data, setData] = useState<BatchDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -25,6 +25,8 @@ export function PickListPrint({ batchId, all }: { batchId: string; all: boolean 
 
   if (error) return <p className="p-8 text-danger">{error}</p>;
   if (!data || !list) return <p className="p-8 text-sm">Carregando a lista…</p>;
+
+  if (format === "10x15") return <PickLabels name={data.batch.name} list={list} />;
 
   return (
     <div className="pick-sheet mx-auto max-w-[800px] bg-white p-8 text-[13px] text-black print:p-0">
@@ -96,6 +98,65 @@ export function PickListPrint({ batchId, all }: { batchId: string; all: boolean 
           Imprimir de novo
         </button>
       </p>
+    </div>
+  );
+}
+
+/** Uma etiqueta 10 × 15 por variação (igual à folha de início de lote), para impressora térmica. */
+function PickLabels({ name, list }: { name: string; list: ReturnType<typeof buildPickList> }) {
+  const rows = list.products.flatMap((p) => p.rows.map((r) => ({ ...r, title: p.title })));
+  const total = rows.length + 1;
+  const page = "pick-label flex h-[150mm] w-[100mm] flex-col overflow-hidden bg-white text-black";
+  return (
+    <div className="mx-auto w-[100mm] space-y-4 py-4 print:space-y-0 print:py-0" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+      <style>{`
+        @page { size: 100mm 150mm; margin: 0; }
+        html, body { background: #fff !important; margin: 0; }
+        .pick-label { break-after: page; box-shadow: 0 0 0 1px #ccc; }
+        .pick-label:last-child { break-after: auto; }
+        @media print { .pick-label { box-shadow: none; } }
+      `}</style>
+      <section className={page}>
+        <div className="bg-black px-[5mm] py-[3mm] text-[22pt] leading-none font-bold text-white">SEPARAÇÃO</div>
+        <div className="flex flex-1 flex-col px-[5mm] pt-[4mm]">
+          <p className="text-[64pt] leading-none font-bold tabular-nums">{formatNumber(list.units)}</p>
+          <p className="mt-[1mm] text-[15pt]">unidades para separar</p>
+          <div className="my-[4mm] border-t-[0.8mm] border-black" />
+          <p className="text-[15pt] leading-snug">
+            {plural(list.orders, "pedido", "pedidos")}
+            <br />
+            {plural(list.variations, "variação", "variações")} · {plural(list.products.length, "produto", "produtos")}
+          </p>
+          <p className="mt-auto pb-[4mm] text-[9pt] text-neutral-600">
+            LabelHub · {name} · 1/{total}
+          </p>
+        </div>
+      </section>
+      {rows.map((r, i) => (
+        <section key={r.key} className={page}>
+          <div className="flex items-center justify-between bg-black px-[5mm] py-[3mm] text-white">
+            <span className="text-[22pt] leading-none font-bold">SEPARAR</span>
+            <span className="size-[8mm] border-[0.7mm] border-white" aria-hidden />
+          </div>
+          <div className="flex flex-1 flex-col px-[5mm] pt-[3mm]">
+            <p className="text-[96pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</p>
+            <p className="mt-[1mm] text-[14pt]">
+              {r.units === 1 ? "unidade" : "unidades"} · {plural(r.orders, "pedido", "pedidos")}
+            </p>
+            <div className="my-[3mm] border-t-[0.8mm] border-black" />
+            <p className="text-[19pt] leading-tight font-bold">{r.variation ?? "Sem variação"}</p>
+            <p className="mt-[2mm] line-clamp-4 text-[13pt] leading-snug font-bold">{r.title}</p>
+            <p className="mt-[2mm] text-[11pt] leading-snug break-all">
+              SKU: {r.sku ?? "—"}
+              <br />
+              Quantidade por pedido: {r.quantity ?? "—"}
+            </p>
+            <p className="mt-auto pb-[4mm] text-[9pt] text-neutral-600">
+              LabelHub · {name} · {i + 2}/{total}
+            </p>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
