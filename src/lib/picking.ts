@@ -1,0 +1,101 @@
+/**
+ * Lista de separação: o que a equipe tira do estoque para os lotes da máquina
+ * de embalar (produto, variação, quantos pedidos e o total de unidades).
+ * Usa a mesma regra da tela (por variação ou total do produto, acima de N).
+ */
+import { compact, groupLots, MIXED_LOT, type LotLabel } from "./lots";
+
+export interface PickLabel extends LotLabel {
+  description: string | null;
+  sku: string | null;
+  variation: string | null;
+  quantity: number | null;
+  store: string | null;
+  printedAt?: string | Date | null;
+}
+
+export interface MachineRule {
+  threshold: number;
+  countBy: "VARIATION" | "PRODUCT";
+}
+
+export interface PickRow {
+  key: string;
+  variation: string | null;
+  sku: string | null;
+  /** Quantidade do item em cada pedido (null quando a tabela não trouxe). */
+  quantity: number | null;
+  orders: number;
+  units: number;
+  stores: string[];
+}
+
+export interface PickProduct {
+  title: string;
+  rows: PickRow[];
+  orders: number;
+  units: number;
+}
+
+export interface PickList {
+  products: PickProduct[];
+  orders: number;
+  units: number;
+  variations: number;
+}
+
+const titleOf = (l: PickLabel) => l.description ?? l.sku ?? "Produto sem descrição";
+const byText = (a: string | null, b: string | null) =>
+  (a ?? "￿").localeCompare(b ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" });
+
+export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pendingOnly?: boolean } = {}): PickList {
+  const live = labels.filter((l) => !l.excluded);
+  const printed = new Set(live.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
+  const lots = groupLots(live).filter((g) => g.key !== MIXED_LOT);
+
+  const productTotals = new Map<string, number>();
+  const info = lots.map((g) => {
+    // Produto, tamanho e quantidade vêm do DANFE/declaração quando houver.
+    const first = g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0];
+    const product = compact(titleOf(first));
+    productTotals.set(product, (productTotals.get(product) ?? 0) + g.orders);
+    return { g, first, product };
+  });
+
+  const products = new Map<string, PickProduct>();
+  for (const { g, first, product } of info) {
+    const toMachine = rule.countBy === "PRODUCT" ? (productTotals.get(product) ?? 0) > rule.threshold : g.orders > rule.threshold;
+    if (!toMachine) continue;
+    const orders = opts.pendingOnly
+      ? new Set(g.labels.map((l) => l.orderRef ?? l.id).filter((k) => !printed.has(k))).size
+      : g.orders;
+    if (!orders) continue;
+    let p = products.get(product);
+    if (!p) {
+      p = { title: titleOf(first), rows: [], orders: 0, units: 0 };
+      products.set(product, p);
+    }
+    const units = orders * (first.quantity ?? 1);
+    p.rows.push({
+      key: g.key,
+      variation: first.variation,
+      sku: first.sku,
+      quantity: first.quantity,
+      orders,
+      units,
+      stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
+    });
+    p.orders += orders;
+    p.units += units;
+  }
+
+  const list = [...products.values()];
+  for (const p of list) p.rows.sort((a, b) => byText(a.sku, b.sku) || byText(a.variation, b.variation));
+  list.sort((a, b) => b.units - a.units || a.title.localeCompare(b.title, "pt-BR"));
+  return {
+    products: list,
+    orders: list.reduce((a, p) => a + p.orders, 0),
+    units: list.reduce((a, p) => a + p.units, 0),
+    variations: list.reduce((a, p) => a + p.rows.length, 0),
+  };
+}

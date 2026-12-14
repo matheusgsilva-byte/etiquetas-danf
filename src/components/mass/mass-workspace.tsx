@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
+import { buildPickList, type MachineRule } from "@/lib/picking";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
-import { Alert, Badge, Button, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
+import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
 import { Dropzone } from "../unify/dropzone";
 import { FilesTable } from "../unify/files-table";
 import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
@@ -637,6 +638,111 @@ function MachineSettingsModal({
   );
 }
 
+/** Lista de separação: o que tirar do estoque para os lotes da máquina. */
+function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: MachineRule; batchId: string }) {
+  const [pendingOnly, setPendingOnly] = useState(true);
+  const [open, setOpen] = useState(true);
+  const list = useMemo(() => buildPickList(labels, rule, { pendingOnly }), [labels, rule, pendingOnly]);
+  return (
+    <section className="glass rounded-2xl border border-line" aria-label="Lista de separação">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ok/15 text-ok" aria-hidden>
+          <ClipboardList className="size-5" />
+        </span>
+        <div className="min-w-[200px] flex-1">
+          <h2 className="text-lg leading-tight font-semibold">Lista de separação</h2>
+          <p className="text-sm text-ink-soft tabular-nums">
+            {list.products.length ? (
+              <>
+                Separe para a máquina: <strong className="text-ink">{plural(list.units, "unidade", "unidades")}</strong> ·{" "}
+                {plural(list.orders, "pedido", "pedidos")} · {plural(list.variations, "variação", "variações")}
+              </>
+            ) : pendingOnly ? (
+              "Nada a separar: todos os lotes da máquina já foram impressos."
+            ) : (
+              "Nenhum lote vai para a máquina com a regra atual."
+            )}
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="tablist" aria-label="Quais pedidos">
+          {(
+            [
+              [true, "A imprimir"],
+              [false, "Todos"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={pendingOnly === v}
+              onClick={() => setPendingOnly(v)}
+              className={cx("h-8 rounded-md px-3", pendingOnly === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <a
+          href={`/separacao/${batchId}${pendingOnly ? "" : "?todos=1"}`}
+          target="_blank"
+          rel="noopener"
+          className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
+        >
+          <Printer className="size-4" aria-hidden /> Imprimir lista
+        </a>
+        {list.products.length > 0 && (
+          <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-sm text-action hover:underline">
+            <ChevronRight className={cx("size-4 transition-transform", open && "rotate-90")} aria-hidden />
+            {open ? "Esconder" : "Ver lista"}
+          </button>
+        )}
+      </div>
+      {open && list.products.length > 0 && (
+        <div className="max-h-[520px] overflow-auto border-t border-line">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 z-10 bg-raised text-xs text-ink-faint">
+              <tr>
+                <th className="px-5 py-2 text-left font-medium">Variação</th>
+                <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">SKU</th>
+                <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Qtd. por pedido</th>
+                <th className="px-3 py-2 text-right font-medium">Pedidos</th>
+                <th className="px-5 py-2 text-right font-medium">Separar</th>
+              </tr>
+            </thead>
+            {list.products.map((p) => (
+              <tbody key={p.title} className="border-b border-line last:border-0">
+                <tr className="bg-paper/40">
+                  <th colSpan={5} className="px-5 pt-3 pb-1.5 text-left font-normal">
+                    <span className="flex flex-wrap items-baseline justify-between gap-x-4">
+                      <span className="text-[15px] font-semibold">{p.title}</span>
+                      <span className="text-ink-soft tabular-nums">
+                        {plural(p.orders, "pedido", "pedidos")} · <strong className="text-ink">{plural(p.units, "unidade", "unidades")}</strong>
+                      </span>
+                    </span>
+                  </th>
+                </tr>
+                {p.rows.map((r) => (
+                  <tr key={r.key} className="border-t border-line/60">
+                    <td className="px-5 py-2">
+                      <span className="font-medium text-action">{r.variation ?? "Sem variação"}</span>
+                      <span className="block text-xs break-all text-ink-faint sm:hidden">{r.sku ?? ""}</span>
+                    </td>
+                    <td className="hidden px-3 py-2 break-all text-ink-soft sm:table-cell">{r.sku ?? "—"}</td>
+                    <td className="hidden px-3 py-2 text-right text-ink-soft tabular-nums sm:table-cell">{r.quantity ?? "—"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatNumber(r.orders)}</td>
+                    <td className="figure px-5 py-2 text-right text-lg font-semibold tabular-nums">{formatNumber(r.units)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: string | null; emptyExtra?: React.ReactNode }) {
   const router = useRouter();
   const toast = useToast();
@@ -1186,6 +1292,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               }
             />
           </section>
+
+          {batchId && labels.length > 0 && <PickListCard labels={labels} rule={machine} batchId={batchId} />}
 
           {(uploads.length > 0 || errors > 0 || analyzing || showFiles) && (
             <Card

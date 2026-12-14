@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { groupLots, lotInfo, MIXED_LOT, splitStore } from "../src/lib/lots";
+import { buildPickList } from "../src/lib/picking";
 import { extractItems, type TextItem } from "../src/lib/pdf/sku";
 
 const t = (str: string, x: number, y: number, width = str.length * 4.5): TextItem => ({ str, x, y, width });
@@ -168,3 +169,22 @@ describe("Juntar lotes do mesmo produto", () => {
     assert.equal(m.has("z"), false);
   });
 });
+
+describe("lista de separação", () => it("lista de separação: só os lotes da máquina, unidades = pedidos × quantidade", () => {
+  const page = (id: string, lotKey: string | null, extra: Partial<Record<string, unknown>> = {}) => ({
+    id, lotKey, excluded: false, orderRef: id, docType: "DANFE",
+    description: "Kit Calcinha", sku: "K-1-M-MAX", variation: "M", quantity: 2, store: "MAX", printedAt: null, ...extra,
+  });
+  const labels = [
+    ...Array.from({ length: 4 }, (_, i) => page(`A${i}`, "kit|m|2")),
+    page("A9", "kit|m|2", { printedAt: "2026-12-13T10:00:00Z" }),
+    ...Array.from({ length: 2 }, (_, i) => page(`B${i}`, "kit|g|2", { variation: "G", sku: "K-1-G-MAX" })),
+    page("C0", null),
+  ];
+  const byVar = buildPickList(labels, { threshold: 3, countBy: "VARIATION" }, { pendingOnly: true });
+  assert.equal(byVar.products.length, 1);
+  assert.deepEqual(byVar.products[0].rows.map((r) => [r.variation, r.orders, r.units]), [["M", 4, 8]]);
+  const byProduct = buildPickList(labels, { threshold: 3, countBy: "PRODUCT" });
+  assert.equal(byProduct.variations, 2);
+  assert.equal(byProduct.units, 14);
+}));
