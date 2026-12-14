@@ -203,6 +203,13 @@ async function linkOrderPages(tx: Prisma.TransactionClient, batchId: string) {
   for (const group of byOrder.values()) {
     const shipping = group.filter((p) => p.docType === "LABEL");
     const docs = group.filter((p) => p.docType === "DANFE" || p.docType === "DECLARATION");
+    // Um pedido fica sempre num lote só: DANFE com páginas em lotes diferentes vai inteiro
+    // para "itens diferentes" (senão parte do pedido sai na máquina e parte no unificado).
+    if (new Set(docs.map((d) => d.lotKey)).size > 1) {
+      const split = docs.filter((d) => d.lotKey !== null);
+      await tx.label.updateMany({ where: { id: { in: split.map((d) => d.id) } }, data: { lotKey: null } });
+      for (const d of split) d.lotKey = null;
+    }
     if (!shipping.length || !docs.length) continue;
     // DANFE tem prioridade sobre a declaração; a primeira página traz a tabela.
     const source = [...docs].sort((a, b) => Number(a.docType !== "DANFE") - Number(b.docType !== "DANFE") || a.pageIndex - b.pageIndex)[0];

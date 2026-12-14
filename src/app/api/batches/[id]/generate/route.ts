@@ -56,8 +56,8 @@ export const POST = route(async (req, { params }: IdParams) => {
   }
 
   // A escolha de lotes vale só para esta impressão (não fica salva no lote).
-  const settings = normalizeSettings({ ...normalizeSettings(batch.settings), lotKeys: undefined, ...(body.settings ?? {}) });
-  const { lotKeys: _chosen, onlyPending: _pending, ...batchSettings } = settings;
+  const settings = normalizeSettings({ ...normalizeSettings(batch.settings), lotKeys: undefined, lotLayout: undefined, onlyPending: undefined, ...(body.settings ?? {}) });
+  const { lotKeys: _chosen, onlyPending: _pending, lotLayout: _layout, ...batchSettings } = settings;
   const docFilter = settings.docFilter;
   const docWhere =
     !lotKeys || docFilter === "ALL"
@@ -72,6 +72,7 @@ export const POST = route(async (req, { params }: IdParams) => {
             where: { ...baseWhere, excluded: false },
             select: { id: true, orderRef: true, printedAt: true, docType: true },
           }),
+          await db.label.findMany({ where: { batchId: id, printedAt: { not: null } }, select: { id: true, orderRef: true, printedAt: true } }),
         ).filter((l) => matchesDocFilter(l, docFilter)).length
       : await db.label.count({ where: { AND: [{ ...baseWhere, excluded: false }, docWhere] } });
   if (!included && lotKeys && settings.onlyPending) throw new ApiError(400, "Todos esses pedidos já foram impressos.");

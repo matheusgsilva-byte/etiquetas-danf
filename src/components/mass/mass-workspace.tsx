@@ -8,7 +8,7 @@ import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
-import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
+import { Alert, Badge, Button, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
 import { Dropzone } from "../unify/dropzone";
 import { FilesTable } from "../unify/files-table";
 import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
@@ -43,13 +43,24 @@ function optionsOf(lots: LotView[], pick: (l: LotView) => (string | null | undef
 type Show = "TODO" | "PRINTED" | "ALL";
 
 /** Impressão do lote pelas páginas: impresso quando todo pedido já saiu num PDF. */
-function printedInfo(labels: LabelDto[]) {
+/** Quando cada pedido saiu num PDF (qualquer página dele, em qualquer grupo). */
+function orderPrintedMap(labels: LabelDto[]) {
+  const m = new Map<string, string>();
+  for (const l of labels) {
+    if (!l.printedAt) continue;
+    const k = l.orderRef ?? l.id;
+    const at = String(l.printedAt);
+    const cur = m.get(k);
+    if (!cur || at > cur) m.set(k, at);
+  }
+  return m;
+}
+
+function printedInfo(labels: LabelDto[], printed: Map<string, string>) {
   const byOrder = new Map<string, string | null>();
   for (const l of labels) {
     const k = l.orderRef ?? l.id;
-    const at = l.printedAt ? String(l.printedAt) : null;
-    const cur = byOrder.get(k);
-    if (cur === undefined || (at && (!cur || at > cur))) byOrder.set(k, at);
+    byOrder.set(k, printed.get(k) ?? null);
   }
   const dates = [...byOrder.values()];
   const printedOrders = dates.filter(Boolean).length;
@@ -295,35 +306,166 @@ function ProductRow({
   );
 }
 
+/** Hora curta: "Hoje, 21:12", "Ontem, 18:40" ou "12/12, 09:05". */
+function shortWhen(d: string | Date) {
+  const at = new Date(d);
+  const time = at.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => x.toLocaleDateString("pt-BR");
+  const now = new Date();
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  if (day(at) === day(now)) return `Hoje, ${time}`;
+  if (day(at) === day(yesterday)) return `Ontem, ${time}`;
+  return `${at.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}, ${time}`;
+}
+
+const DOC_LABEL = { ALL: "Intercalado", LABEL: "Só etiquetas", DOC: "Só DANFE" } as const;
+
 function JobRow({ job }: { job: JobDto }) {
   const running = job.status === "QUEUED" || job.status === "PROCESSING";
-  const lots = job.settings.lotKeys?.length ?? 0;
-  const what = job.settings.docFilter === "LABEL" ? " · só etiquetas" : job.settings.docFilter === "DOC" ? " · só DANFE/declaração" : "";
+  const failed = job.status === "FAILED";
+  const flat = job.settings.lotLayout === "FLAT";
+  const variations = (job.settings.lotKeys ?? []).filter((k) => k !== MIXED_LOT).length;
+  const pages = job.pageCount ?? job.labelsIncluded ?? 0;
+  const Icon = flat ? Layers : PackageOpen;
   return (
-    <li className="space-y-2 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 text-sm">
-          <p className="font-medium">
-            {plural(lots, "lote", "lotes")} · {plural(job.labelsIncluded ?? 0, "página", "páginas")}
-            {what}
+    <li className="py-2.5">
+      <div className="flex items-center gap-3">
+        <span
+          className={cx(
+            "grid size-9 shrink-0 place-items-center rounded-lg",
+            failed ? "bg-danger-soft text-danger" : flat ? "bg-glow/10 text-glow" : "bg-action-soft text-action",
+          )}
+          aria-hidden
+        >
+          <Icon className="size-[18px]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-baseline justify-between gap-2 text-sm">
+            <span className="truncate font-medium">
+              {flat ? "PDF unificado" : `Máquina · ${plural(variations || 1, "variação", "variações")}`}
+            </span>
+            <span className="shrink-0 text-xs text-ink-faint tabular-nums">{shortWhen(job.finishedAt ?? job.queuedAt)}</span>
           </p>
-          <p className="text-ink-faint">{formatDateTime(job.finishedAt ?? job.queuedAt)}</p>
+          <p className="truncate text-xs text-ink-soft tabular-nums">
+            {running ? "Gerando…" : failed ? "Falhou" : plural(pages, "página", "páginas")} · {DOC_LABEL[job.settings.docFilter ?? "ALL"]}
+          </p>
         </div>
-        {job.status === "FAILED" && <Badge tone="danger">Falhou</Badge>}
         {job.downloadable && (
-          <div className="flex gap-2">
-            <a href={`/api/jobs/${job.id}/download?inline=1`} target="_blank" rel="noopener" className={buttonClass("secondary", "sm")}>
-              <Eye className="size-4" aria-hidden /> Abrir
+          <div className="flex shrink-0 gap-1">
+            <a
+              href={`/api/jobs/${job.id}/download?inline=1`}
+              target="_blank"
+              rel="noopener"
+              title="Abrir para imprimir"
+              aria-label="Abrir PDF"
+              className="grid size-8 place-items-center rounded-md text-ink-soft hover:bg-raised hover:text-ink"
+            >
+              <Eye className="size-4" aria-hidden />
             </a>
-            <a href={`/api/jobs/${job.id}/download`} className={buttonClass("primary", "sm")}>
-              <Download className="size-4" aria-hidden /> Baixar
+            <a
+              href={`/api/jobs/${job.id}/download`}
+              title="Baixar PDF"
+              aria-label="Baixar PDF"
+              className="grid size-8 place-items-center rounded-md text-action hover:bg-action-soft"
+            >
+              <Download className="size-4" aria-hidden />
             </a>
           </div>
         )}
       </div>
-      {running && <JobProgress job={job} />}
-      {job.status === "FAILED" && job.error && <p className="text-sm text-danger">{job.error}</p>}
+      {running && (
+        <div className="mt-2 pl-12">
+          <JobProgress job={job} />
+        </div>
+      )}
+      {failed && job.error && <p className="mt-1 pl-12 text-xs text-danger">{job.error}</p>}
     </li>
+  );
+}
+
+function JobsCard({ jobs }: { jobs: JobDto[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? jobs : jobs.slice(0, 5);
+  return (
+    <Card title="PDFs gerados" description={plural(jobs.length, "PDF", "PDFs")} bodyClassName="px-4 py-1">
+      <ul className="divide-y divide-line">
+        {shown.map((j) => (
+          <JobRow key={j.id} job={j} />
+        ))}
+      </ul>
+      {jobs.length > 5 && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="w-full border-t border-line py-2.5 text-sm text-action hover:underline">
+          {all ? "Mostrar menos" : `Ver todos (${jobs.length})`}
+        </button>
+      )}
+    </Card>
+  );
+}
+
+/** Um dos dois caminhos de impressão: quanto falta, ajustes e o botão. */
+function Lane({
+  tone,
+  icon,
+  title,
+  subtitle,
+  pending,
+  total,
+  detail,
+  controls,
+  actions,
+}: {
+  tone: "action" | "glow";
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  pending: number;
+  total: number;
+  detail: string;
+  controls: React.ReactNode;
+  actions: React.ReactNode;
+}) {
+  const done = total - pending;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="glass flex flex-col rounded-2xl border border-line">
+      <div className="flex items-start gap-3 px-5 pt-5">
+        <span
+          className={cx(
+            "grid size-10 shrink-0 place-items-center rounded-xl",
+            tone === "action" ? "bg-action-soft text-action" : "bg-glow/15 text-glow",
+          )}
+          aria-hidden
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold leading-tight">{title}</h2>
+          <p className="text-sm text-ink-soft">{subtitle}</p>
+        </div>
+      </div>
+      <div className="flex items-end justify-between gap-4 px-5 pt-4">
+        <div>
+          <p className="figure text-5xl leading-none font-semibold tabular-nums">{formatNumber(pending)}</p>
+          <p className="mt-1.5 text-sm text-ink-soft">
+            {pending === 1 ? "pedido a imprimir" : "pedidos a imprimir"}
+            <span className="text-ink-faint"> · {detail}</span>
+          </p>
+        </div>
+        <p className="text-right text-xs text-ink-faint tabular-nums">
+          {formatNumber(done)} de {formatNumber(total)} impressos
+        </p>
+      </div>
+      <div className="mx-5 mt-3 mb-5 h-2 overflow-hidden rounded-full bg-line" aria-hidden>
+        <span
+          className={cx("block h-full rounded-full", tone === "action" ? "bg-action" : "bg-glow")}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
+        {controls}
+        <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
+      </div>
+    </div>
   );
 }
 
@@ -510,9 +652,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   };
 
   // ------------------------------------------------------------------ lotes
-  const lots: LotView[] = useMemo(
-    () =>
-      groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
+  const lots: LotView[] = useMemo(() => {
+    const printed = orderPrintedMap(labels.filter((l) => !l.excluded));
+    return groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
         key: g.key,
         labels: g.labels,
         orders: g.orders,
@@ -522,10 +664,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         first: g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0],
         mixed: g.key === MIXED_LOT,
         stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
-        ...printedInfo(g.labels),
-      })),
-    [labels],
-  );
+        ...printedInfo(g.labels, printed),
+      }));
+  }, [labels]);
 
   // Opções dos filtros (lotes de produtos iguais; a variação depende do produto escolhido).
   const productLots = lots.filter((l) => !l.mixed);
@@ -615,12 +756,15 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const restPrinted = restLots.filter((l) => l.printedOrders > 0);
   const restPrintedOrders = restPrinted.reduce((a, l) => a + l.printedOrders, 0);
   // Páginas que vão sair no PDF unificado (um pedido pode ter DANFE de 2 ou mais páginas).
-  const restPendingPages = pendingOrdersOnly(restPending.flatMap((l) => l.labels)).filter(
+  const restPendingPages = pendingOrdersOnly(restPending.flatMap((l) => l.labels), labels.filter((l) => !l.excluded)).filter(
     (l) => !l.excluded && matchesDocFilter(l, docFilter),
   ).length;
   const machineLots = lots.filter(toMachine);
   const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
+  const machinePending = machineLots.filter((l) => l.printedOrders < l.orders);
+  const machinePendingOrders = machineLots.reduce((a, l) => a + l.orders - l.printedOrders, 0);
+  const machinePrinted = machineLots.filter((l) => l.printedOrders > 0);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   // Com um produto ou variação filtrados, as variações já aparecem abertas.
   const autoOpen = !!(fProduct || fVariation || query.trim());
@@ -771,28 +915,122 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
       {hasFiles && (
         <>
-          {/* Resumo */}
-          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Resumo">
-            {[
-              { label: "Pedidos", value: formatNumber(totalOrders), note: analyzing ? "analisando…" : plural(files.length, "arquivo", "arquivos") },
-              { label: "Para a máquina", value: formatNumber(machineOrders), note:
-                  countBy === "PRODUCT"
-                    ? `${plural(machineProducts, "produto", "produtos")} com mais de ${threshold} pedidos`
-                    : `${plural(machineLots.length, "variação", "variações")} com mais de ${threshold} pedidos`,
-              },
-              { label: "Para unificar", value: formatNumber(restOrders), note: `${formatNumber(mixedCount)} com itens diferentes` },
-              {
-                label: "Já impressos",
-                value: formatNumber(printedOrders),
-                note: totalOrders ? `${Math.round((printedOrders / totalOrders) * 100)}% dos pedidos` : "—",
-              },
-            ].map((m) => (
-              <div key={m.label} className="glass rounded-xl border border-line px-4 py-3.5">
-                <p className="text-sm text-ink-soft">{m.label}</p>
-                <p className="figure mt-1 text-3xl font-semibold">{m.value}</p>
-                <p className="text-xs text-ink-faint">{m.note}</p>
-              </div>
-            ))}
+          {/* Os dois caminhos: máquina (lotes iguais) e PDF unificado (o restante) */}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
+            <span>
+              <strong className="figure text-ink">{formatNumber(totalOrders)}</strong> pedidos ·{" "}
+              {analyzing ? "analisando…" : plural(files.length, "arquivo", "arquivos")}
+            </span>
+            <span className="h-1.5 w-40 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span className="block h-full rounded-full bg-ok" style={{ width: `${totalOrders ? (printedOrders / totalOrders) * 100 : 0}%` }} />
+            </span>
+            <span>
+              {formatNumber(printedOrders)} impressos ({totalOrders ? Math.round((printedOrders / totalOrders) * 100) : 0}%)
+            </span>
+          </p>
+          <section className="grid gap-4 lg:grid-cols-2" aria-label="Como imprimir">
+            <Lane
+              tone="action"
+              icon={<PackageOpen className="size-5" />}
+              title="Máquina de embalar"
+              subtitle="Pedidos iguais, lote por lote, com folha de início"
+              pending={machinePendingOrders}
+              total={machineOrders}
+              detail={
+                countBy === "PRODUCT"
+                  ? plural(machineProducts, "produto", "produtos")
+                  : plural(machineLots.length, "variação", "variações")
+              }
+              controls={
+                <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                  <div className="inline-flex rounded-lg border border-line bg-raised p-0.5" role="radiogroup" aria-label="Contar pedidos por">
+                    {(
+                      [
+                        ["VARIATION", "Por variação"],
+                        ["PRODUCT", "Total do produto"],
+                      ] as const
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={countBy === v}
+                        onClick={() => setCountBy(v)}
+                        className={cx("h-8 rounded-md px-3", countBy === v ? "bg-ink text-paper" : "hover:text-ink")}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2">
+                    com mais de
+                    <input
+                      type="number"
+                      min={1}
+                      value={threshold}
+                      onChange={(e) => setThreshold(Number(e.target.value))}
+                      className="h-9 w-16 rounded-md border border-line-strong bg-raised px-2 text-center text-base font-semibold text-ink tabular-nums focus:border-action focus:outline-none"
+                      aria-label="Limite de pedidos para a máquina"
+                    />
+                    pedidos
+                  </label>
+                </div>
+              }
+              actions={
+                <>
+                  {machinePrinted.length > 0 && (
+                    <Button variant="ghost" size="sm" onClick={() => unprint(machinePrinted.map((l) => l.key))} disabled={!!locked || unprinting}>
+                      Desmarcar impressos
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => print(machinePending.map((l) => l.key))}
+                    disabled={!machinePending.length || !!locked || analyzing}
+                  >
+                    <Printer className="size-4" aria-hidden /> Imprimir lotes ({machinePending.length})
+                  </Button>
+                </>
+              }
+            />
+            <Lane
+              tone="glow"
+              icon={<Layers className="size-5" />}
+              title="PDF unificado"
+              subtitle="Todo o restante num PDF só, igual ao Unificador"
+              pending={restPendingOrders}
+              total={restOrders}
+              detail={`${plural(restPendingPages, "página", "páginas")} · ${formatNumber(mixedCount)} com itens diferentes`}
+              controls={
+                <label className="flex items-center gap-2 text-sm text-ink-soft">
+                  Ordem
+                  <Select
+                    value={restSort}
+                    onChange={(e) => setRestSort(e.target.value as typeof restSort)}
+                    className="h-9 w-44 text-sm"
+                    disabled={!!locked}
+                  >
+                    <option value="SKU">SKU</option>
+                    <option value="DESCRIPTION">Descrição</option>
+                    <option value="UPLOAD">Ordem de envio</option>
+                  </Select>
+                </label>
+              }
+              actions={
+                <>
+                  {restPrintedOrders > 0 && (
+                    <Button variant="ghost" size="sm" onClick={() => unprint(restPrinted.map((l) => l.key))} disabled={!!locked || unprinting}>
+                      {unprinting ? <Spinner /> : null} Desmarcar impressos
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => print(restPending.map((l) => l.key), { flat: true })}
+                    disabled={!restPendingPages || !!locked || analyzing}
+                  >
+                    <Printer className="size-4" aria-hidden /> Gerar PDF unificado
+                  </Button>
+                </>
+              }
+            />
           </section>
 
           {(uploads.length > 0 || errors > 0 || analyzing || showFiles) && (
@@ -811,53 +1049,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 locked={!!locked}
               />
             </Card>
-          )}
-
-          {labels.length > 0 && (
-            <section className="glass flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line px-5 py-4" aria-label="Unificar o restante">
-              <Layers className="size-7 shrink-0 text-glow" aria-hidden />
-              <div className="min-w-[220px] flex-1">
-                <h2 className="text-base font-semibold">Unificar o restante</h2>
-                <p className="text-sm text-ink-soft">
-                  {restPendingOrders
-                    ? `${plural(restPendingOrders, "pedido", "pedidos")} (${plural(restPendingPages, "página", "páginas")}) fora da máquina (${countBy === "PRODUCT" ? "produtos" : "variações"} com até ${threshold} pedidos e pedidos com itens diferentes) num PDF só, como no Unificador.`
-                    : restOrders
-                      ? "Todo o restante já foi impresso. Para imprimir de novo, desmarque os impressos."
-                      : `${countBy === "PRODUCT" ? "Todos os produtos" : "Todas as variações"} têm mais de ${threshold} pedidos: tudo vai para a máquina.`}
-                </p>
-              </div>
-              <label className="text-xs text-ink-faint">
-                Ordem
-                <Select
-                  value={restSort}
-                  onChange={(e) => setRestSort(e.target.value as typeof restSort)}
-                  className="mt-1 h-9 w-44 text-sm"
-                  disabled={!!locked}
-                >
-                  <option value="SKU">SKU</option>
-                  <option value="DESCRIPTION">Descrição</option>
-                  <option value="UPLOAD">Ordem de envio</option>
-                </Select>
-              </label>
-              {restPrintedOrders > 0 && (
-                <Button
-                  variant="secondary"
-                  onClick={() => unprint(restPrinted.map((l) => l.key))}
-                  disabled={!!locked || analyzing || unprinting}
-                  className="self-end"
-                  title="Os pedidos já impressos voltam para o PDF unificado"
-                >
-                  {unprinting ? <Spinner /> : null} Desmarcar impressos ({formatNumber(restPrintedOrders)})
-                </Button>
-              )}
-              <Button
-                onClick={() => print(restPending.map((l) => l.key), { flat: true })}
-                disabled={!restPending.length || !!locked || analyzing}
-                className="self-end"
-              >
-                <Printer className="size-4" aria-hidden /> Gerar PDF unificado
-              </Button>
-            </section>
           )}
 
           {pendingDup.length > 0 && (
@@ -921,40 +1112,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <h2 className="text-base font-semibold">Para a máquina de embalar</h2>
-                <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="radiogroup" aria-label="Contar pedidos por">
-                  {(
-                    [
-                      ["VARIATION", "Por variação"],
-                      ["PRODUCT", "Total do produto"],
-                    ] as const
-                  ).map(([v, label]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="radio"
-                      aria-checked={countBy === v}
-                      onClick={() => setCountBy(v)}
-                      className={cx("h-8 rounded-md px-3", countBy === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <label className="flex items-center gap-2 text-sm text-ink-soft">
-                  {countBy === "PRODUCT" ? "produtos com mais de" : "variações com mais de"}
-                  <input
-                    type="number"
-                    min={1}
-                    value={threshold}
-                    onChange={(e) => setThreshold(Number(e.target.value))}
-                    className="h-8 w-16 rounded-md border border-line-strong bg-raised px-2 text-center text-sm text-ink tabular-nums focus:border-action focus:outline-none"
-                    aria-label="Limite de pedidos para a máquina"
-                  />
-                  pedidos
-                </label>
-              </div>
+              <h2 className="pt-1 text-base font-semibold">Lotes da máquina</h2>
 
               {productLots.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
@@ -1177,13 +1335,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 </div>
               </Card>
               {jobs.length > 0 && (
-                <Card title="PDFs gerados" bodyClassName="px-5 py-1">
-                  <ul className="divide-y divide-line">
-                    {jobs.slice(0, 8).map((j) => (
-                      <JobRow key={j.id} job={j} />
-                    ))}
-                  </ul>
-                </Card>
+                <JobsCard jobs={jobs} />
               )}
             </aside>
           </div>

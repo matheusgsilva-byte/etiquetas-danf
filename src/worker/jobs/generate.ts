@@ -59,7 +59,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     // Lotes escolhidos com todas as páginas (para a ordem dos pedidos ser a mesma em
     // qualquer opção); depois só o tipo de documento pedido.
     let inLots = labels.filter((l) => !l.excluded && (!lotFilter || lotFilter.has(l.lotKey ?? MIXED_LOT)));
-    if (lotFilter && settings.onlyPending) inLots = pendingOrdersOnly(inLots);
+    if (lotFilter && settings.onlyPending) inLots = pendingOrdersOnly(inLots, labels);
     const included = lotFilter ? inLots.filter((l) => matchesDocFilter(l, settings.docFilter)) : inLots;
     const discarded = lotFilter ? labels.filter((l) => l.excluded).length : labels.length - included.length;
     if (included.length === 0) throw new Error("Nenhuma etiqueta selecionada para gerar o PDF.");
