@@ -436,6 +436,7 @@ function Lane({
   detail,
   controls,
   actions,
+  warning,
 }: {
   tone: "action" | "glow";
   icon: React.ReactNode;
@@ -444,6 +445,7 @@ function Lane({
   pending: number;
   total: number;
   detail: string;
+  warning?: React.ReactNode;
   controls: React.ReactNode;
   actions: React.ReactNode;
 }) {
@@ -484,10 +486,46 @@ function Lane({
           style={{ width: `${pct}%` }}
         />
       </div>
+      {warning}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
         {controls}
         <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
       </div>
+    </div>
+  );
+}
+
+/** Aviso de pedidos que não saem no PDF porque falta a página do tipo escolhido. */
+function MissingNote({ items, docFilter }: { items: { ref: string; key: string; text: string }[]; docFilter: DocFilter }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  const what = docFilter === "LABEL" ? "etiqueta" : "DANFE/declaração";
+  return (
+    <div className="mx-5 mb-4 rounded-lg border border-tape bg-tape-soft px-3 py-2 text-sm">
+      <p className="flex flex-wrap items-center gap-x-2">
+        <AlertTriangle className="size-4 shrink-0 text-tape-ink" aria-hidden />
+        <span>
+          <strong>{plural(items.length, "pedido", "pedidos")} sem {what}</strong> nos PDFs enviados: não {items.length === 1 ? "sai" : "saem"} neste
+          PDF.
+        </span>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="text-action hover:underline">
+          {open ? "Esconder" : "Ver quais"}
+        </button>
+      </p>
+      <p className="mt-0.5 text-xs text-ink-soft">
+        Envie o PDF {docFilter === "LABEL" ? "de etiquetas" : "de DANFE/declaração"} desses pedidos ou escolha{" "}
+        {docFilter === "LABEL" ? "“Só DANFE/declaração”" : "“Só etiquetas”"} em O que imprimir.
+      </p>
+      {open && (
+        <ul className="mt-2 max-h-48 space-y-0.5 overflow-auto text-xs">
+          {items.map((m) => (
+            <li key={m.key} className="flex gap-2">
+              <span className="shrink-0 font-medium tabular-nums select-all">{m.ref}</span>
+              <span className="truncate text-ink-soft">{m.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -783,6 +821,25 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     (l) => !l.excluded && matchesDocFilter(l, docFilter),
   ).length;
   const machineLots = lots.filter(toMachine);
+  /** Pedidos a imprimir que não têm página do tipo escolhido (ex.: só o DANFE foi enviado, sem a etiqueta). */
+  const missingFor = (list: LotView[]) => {
+    if (docFilter === "ALL") return [];
+    const printed = new Set(labels.filter((l) => !l.excluded && l.printedAt).map((l) => l.orderRef ?? l.id));
+    const byOrder = new Map<string, LabelDto[]>();
+    for (const l of list.flatMap((x) => x.labels)) {
+      const k = l.orderRef ?? l.id;
+      if (printed.has(k)) continue;
+      byOrder.set(k, [...(byOrder.get(k) ?? []), l]);
+    }
+    return [...byOrder.entries()]
+      .filter(([, pages]) => !pages.some((p) => matchesDocFilter(p, docFilter)))
+      .map(([k, pages]) => {
+        const f = pages.find((p) => p.docType !== "LABEL") ?? pages[0];
+        return { ref: pages[0].orderRef ?? `${f.fileName ?? "arquivo"} pág. ${f.pageIndex + 1}`, key: k, text: [f.variation, f.description ?? f.sku].filter(Boolean).join(" · ") };
+      });
+  };
+  const restMissing = missingFor(restLots);
+  const machineMissing = missingFor(machineLots);
   const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
   const machinePending = machineLots.filter((l) => l.printedOrders < l.orders);
@@ -967,6 +1024,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   ? plural(machineProducts, "produto", "produtos")
                   : plural(machineLots.length, "variação", "variações")
               }
+              warning={<MissingNote items={machineMissing} docFilter={docFilter} />}
               controls={
                 <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                   <div className="inline-flex rounded-lg border border-line bg-raised p-0.5" role="radiogroup" aria-label="Contar pedidos por">
@@ -1019,6 +1077,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               pending={restPendingOrders}
               total={restOrders}
               detail={`${plural(restPendingPages, "página", "páginas")} · ${formatNumber(mixedCount)} com itens diferentes`}
+              warning={<MissingNote items={restMissing} docFilter={docFilter} />}
               controls={
                 <label className="flex items-center gap-2 text-sm text-ink-soft">
                   Ordem
