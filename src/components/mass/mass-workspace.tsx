@@ -782,6 +782,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const selectedLots = lots.filter((l) => selected.has(l.key));
   const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
   const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
+  const visibleLotKeys = groups.flatMap((g) => g.lots.map((l) => l.key));
+  const allVisibleSelected = visibleLotKeys.length > 0 && visibleLotKeys.every((k) => selected.has(k));
+  const someVisibleSelected = visibleLotKeys.some((k) => selected.has(k));
   const selectedPrinted = selectedLots.filter((l) => l.printedOrders > 0);
   const selectedPrintedOrders = selectedPrinted.reduce((a, l) => a + l.printedOrders, 0);
   /** Seleciona as variações da lista (com os filtros atuais): todas, só as não impressas ou só as impressas. */
@@ -1078,105 +1081,165 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
 
           <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1fr)_360px]">
             <section className="min-w-0 space-y-4" aria-label="Lotes">
-              {/* Filtros */}
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="relative min-w-[220px] flex-1">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Buscar produto, SKU, tamanho ou loja"
-                    className="h-10 w-full rounded-lg border border-line-strong bg-raised pr-3 pl-9 text-[15px] placeholder:text-ink-faint focus:border-action focus:outline-none"
-                  />
-                </label>
-                <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="tablist" aria-label="Situação">
+              {/* Lista da máquina: título, busca, filtros e seleção num painel só */}
+              <div className="glass @container rounded-2xl border border-line">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
+                  <div>
+                    <h2 className="text-lg font-semibold leading-tight">Lotes da máquina</h2>
+                    <p className="text-sm text-ink-soft tabular-nums">
+                      {plural(groups.length, "produto", "produtos")} · {plural(visibleLotKeys.length, "variação", "variações")} ·{" "}
+                      {plural(groups.reduce((a, g) => a + g.orders, 0), "pedido", "pedidos")}
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="tablist" aria-label="Situação">
+                    {(
+                      [
+                        ["TODO", "A imprimir"],
+                        ["PRINTED", "Impressos"],
+                        ["ALL", "Todos"],
+                      ] as const
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="tab"
+                        aria-selected={show === v}
+                        onClick={() => setShow(v)}
+                        className={cx("h-8 rounded-md px-3", show === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2 px-5 py-4">
+                  <div className="flex flex-wrap gap-2">
+                    <label className="relative min-w-[220px] flex-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
+                      <input
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Buscar produto, SKU, tamanho ou loja"
+                        aria-label="Buscar"
+                        className="h-10 w-full rounded-lg border border-line-strong bg-raised pr-3 pl-9 text-[15px] placeholder:text-ink-faint focus:border-action focus:outline-none"
+                      />
+                    </label>
+                    <div className="w-full shrink-0 @lg:w-56">
+                      <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} className="h-10 text-sm" aria-label="Ordenar por">
+                        <option value="SIZE">Ordenar: mais pedidos</option>
+                        <option value="PRODUCT">Ordenar: produto A–Z</option>
+                        <option value="SKU">Ordenar: SKU A–Z</option>
+                      </Select>
+                    </div>
+                  </div>
+                  {productLots.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2 @md:grid-cols-2 @5xl:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+                      <Select
+                        value={fProduct}
+                        onChange={(e) => {
+                          setFProduct(e.target.value);
+                          setFVariation("");
+                        }}
+                        className={cx("h-10 text-sm", fProduct && "border-action")}
+                        aria-label="Produto"
+                      >
+                        <option value="">Produto: todos ({productOptions.length})</option>
+                        {productOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label.length > 70 ? `${o.label.slice(0, 70)}…` : o.label} · {o.orders}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        value={fVariation}
+                        onChange={(e) => setFVariation(e.target.value)}
+                        className={cx("h-10 text-sm", fVariation && "border-action")}
+                        aria-label="Variação"
+                      >
+                        <option value="">Variação: todas ({variationOptions.length})</option>
+                        {variationOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label} · {o.orders}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        value={fStore}
+                        onChange={(e) => setFStore(e.target.value)}
+                        className={cx("h-10 text-sm", fStore && "border-action")}
+                        aria-label="Loja"
+                      >
+                        <option value="">Loja: todas</option>
+                        {storeOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label} · {o.orders}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        value={fQty}
+                        onChange={(e) => setFQty(e.target.value)}
+                        className={cx("h-10 text-sm", fQty && "border-action")}
+                        aria-label="Unidades por pedido"
+                      >
+                        <option value="">Unidades: todas</option>
+                        {qtyOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {plural(Number(o.label), "unidade", "unidades")} · {o.orders}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-b-2xl border-t border-line bg-paper/40 px-5 py-2.5 text-sm">
+                  <label className="flex items-center gap-2 pr-1 font-medium">
+                    <TriCheckbox
+                      checked={allVisibleSelected}
+                      partial={someVisibleSelected && !allVisibleSelected}
+                      onChange={(v) => (v ? selectVisible("ALL") : setSelected(new Set()))}
+                      disabled={!!locked || !visibleLotKeys.length}
+                      label="Selecionar todos"
+                    />
+                    {selected.size ? plural(selected.size, "selecionada", "selecionadas") : "Selecionar todos"}
+                  </label>
                   {(
                     [
-                      ["TODO", "A imprimir"],
-                      ["PRINTED", "Impressos"],
-                      ["ALL", "Todos"],
+                      ["TODO", "Só não impressos"],
+                      ["PRINTED", "Só impressos"],
                     ] as const
                   ).map(([v, label]) => (
                     <button
                       key={v}
                       type="button"
-                      role="tab"
-                      aria-selected={show === v}
-                      onClick={() => setShow(v)}
-                      className={cx("h-8 rounded-md px-3", show === v ? "bg-ink text-paper" : "text-ink-soft hover:text-ink")}
+                      onClick={() => selectVisible(v)}
+                      disabled={!!locked || !visibleLotKeys.length}
+                      className="h-7 rounded-full border border-line px-3 text-xs text-ink-soft hover:border-action hover:text-action disabled:opacity-50"
                     >
                       {label}
                     </button>
                   ))}
+                  <span className="ml-auto flex items-center gap-4">
+                    {filtersOn && (
+                      <button type="button" className="text-ink-soft hover:text-ink hover:underline" onClick={clearFilters}>
+                        Limpar filtros
+                      </button>
+                    )}
+                    {!autoOpen && groups.length > 0 && (
+                      <button
+                        type="button"
+                        className="flex items-center gap-1 text-action hover:underline"
+                        onClick={() => setOpenGroups(allOpen ? new Set() : new Set(groups.map((g) => g.key)))}
+                      >
+                        <ChevronRight className={cx("size-4 transition-transform", allOpen && "rotate-90")} aria-hidden />
+                        {allOpen ? "Fechar todos" : "Abrir todos"}
+                      </button>
+                    )}
+                  </span>
                 </div>
-
               </div>
-
-              <h2 className="pt-1 text-base font-semibold">Lotes da máquina</h2>
-
-              {productLots.length > 0 && (
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-                  <label className="col-span-2 text-xs text-ink-faint md:col-span-3 xl:col-span-2">
-                    Produto
-                    <Select
-                      value={fProduct}
-                      onChange={(e) => {
-                        setFProduct(e.target.value);
-                        setFVariation("");
-                      }}
-                      className="mt-1 h-9 text-sm"
-                    >
-                      <option value="">Todos os produtos ({productOptions.length})</option>
-                      {productOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label.length > 70 ? `${o.label.slice(0, 70)}…` : o.label} · {o.orders}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="text-xs text-ink-faint">
-                    Variação
-                    <Select value={fVariation} onChange={(e) => setFVariation(e.target.value)} className="mt-1 h-9 text-sm">
-                      <option value="">Todas ({variationOptions.length})</option>
-                      {variationOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label} · {o.orders}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="text-xs text-ink-faint">
-                    Loja
-                    <Select value={fStore} onChange={(e) => setFStore(e.target.value)} className="mt-1 h-9 text-sm">
-                      <option value="">Todas</option>
-                      {storeOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label} · {o.orders}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="text-xs text-ink-faint">
-                    Unidades por pedido
-                    <Select value={fQty} onChange={(e) => setFQty(e.target.value)} className="mt-1 h-9 text-sm">
-                      <option value="">Todas</option>
-                      {qtyOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {plural(Number(o.label), "unidade", "unidades")} · {o.orders}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="text-xs text-ink-faint">
-                    Ordenar por
-                    <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} className="mt-1 h-9 text-sm">
-                      <option value="SIZE">Mais pedidos</option>
-                      <option value="PRODUCT">Produto A–Z</option>
-                      <option value="SKU">SKU A–Z</option>
-                    </Select>
-                  </label>
-                </div>
-              )}
 
               {labels.length === 0 ? (
                 <div className="glass rounded-xl border border-line">
@@ -1212,55 +1275,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between text-sm text-ink-soft">
-                    <span className="flex flex-wrap items-center gap-3">
-                      {plural(groups.length, "produto", "produtos")} · {plural(groups.reduce((a, g) => a + g.lots.length, 0), "variação", "variações")} ·{" "}
-                      {formatNumber(groups.reduce((a, g) => a + g.orders, 0))} pedidos
-                      {!autoOpen && groups.length > 0 && (
-                        <button
-                          type="button"
-                          className="text-action hover:underline"
-                          onClick={() => setOpenGroups(allOpen ? new Set() : new Set(groups.map((g) => g.key)))}
-                        >
-                          {allOpen ? "Fechar todos" : "Abrir todos"}
-                        </button>
-                      )}
-                      {filtersOn && (
-                        <button type="button" className="text-action hover:underline" onClick={clearFilters}>
-                          Limpar filtros
-                        </button>
-                      )}
-                    </span>
-                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-ink-faint">Selecionar:</span>
-                      {(
-                        [
-                          ["ALL", "Todos"],
-                          ["TODO", "Não impressos"],
-                          ["PRINTED", "Impressos"],
-                        ] as const
-                      ).map(([v, label]) => (
-                        <button
-                          key={v}
-                          type="button"
-                          className="text-action hover:underline disabled:opacity-50"
-                          disabled={!!locked}
-                          onClick={() => selectVisible(v)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                      {selected.size > 0 && (
-                        <button
-                          type="button"
-                          className="text-ink-soft hover:text-ink hover:underline"
-                          onClick={() => setSelected(new Set())}
-                        >
-                          Nenhum
-                        </button>
-                      )}
-                    </span>
-                  </div>
                   <ul className="space-y-2.5">
                     {groups.map((g) => (
                       <ProductRow
