@@ -94,7 +94,12 @@ export const POST = route(async (req, { params }: IdParams) => {
         data: { duplicateDecision: "KEEP" },
       });
     }
-    await tx.batch.update({ where: { id }, data: { settings: batchSettings, status: "GENERATING" } });
+    // Mantém a marca da regra de lotes (senão o lote seria refeito ao abrir de novo).
+    const lotRulesVersion = (batch.settings as Record<string, unknown> | null)?.lotRulesVersion;
+    await tx.batch.update({
+      where: { id },
+      data: { settings: { ...batchSettings, ...(lotRulesVersion != null ? { lotRulesVersion } : {}) }, status: "GENERATING" },
+    });
     return tx.job.create({
       data: { orgId: s.org.id, batchId: id, createdById: s.user.id, settings, stage: "Na fila" },
     });

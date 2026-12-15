@@ -34,6 +34,15 @@ const fold = (s: string) =>
 /** SKU sem espaços (as quebras de linha da etiqueta não interferem). */
 export const compact = (s: string) => fold(s).replace(/\s+/g, "");
 
+/**
+ * Identidade da variação: só letras e números. "GG - 8 a 10 Anos" e "GG (8 a 10 anos)"
+ * são a mesma variação escrita de jeitos diferentes em cada loja.
+ */
+export const variationId = (s: string) => fold(s).replace(/[^A-Z0-9]/g, "");
+
+/** Muda quando a regra que forma os lotes muda: lotes antigos são refeitos ao abrir. */
+export const LOT_RULES_VERSION = 2;
+
 /** Separa o código da loja do fim do SKU, quando reconhecido. */
 export function splitStore(sku: string): { base: string; store: string | null } {
   const c = compact(sku);
@@ -66,9 +75,9 @@ export function lotInfo(items: LabelItem[]): LotInfo {
   // cada loja. Sem descrição lida, usa o SKU sem o código da loja.
   const productId = item.description ? compact(item.description) : item.sku ? splitStore(item.sku).base : null;
   if (!productId || item.quantity == null) return { lotKey: null, store, itemCount: 1, quantity, variation };
-  const variationId = item.variation ? compact(item.variation) : "";
+  const variation_ = item.variation ? variationId(item.variation) : "";
   return {
-    lotKey: `${productId}|${variationId}|${item.quantity}`.slice(0, 400),
+    lotKey: `${productId}|${variation_}|${item.quantity}`.slice(0, 400),
     store,
     itemCount: 1,
     quantity,
@@ -196,7 +205,7 @@ export function mergeLotKeys(rows: MergeRow[]): Map<string, string> {
   };
 
   const keysOf = (r: MergeRow) => {
-    const tail = `|${r.variation ? compact(r.variation) : ""}|${r.quantity ?? ""}`;
+    const tail = `|${r.variation ? variationId(r.variation) : ""}|${r.quantity ?? ""}`;
     const keys: string[] = [];
     if (r.description) keys.push(`d:${compact(r.description)}${tail}`);
     if (r.sku) keys.push(`s:${splitStore(r.sku.split(" | ")[0]).base}${tail}`);

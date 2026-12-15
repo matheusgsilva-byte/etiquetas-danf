@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { ApiError, json, parseBody, requireSession, route, type IdParams } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { recomputeDuplicates } from "@/lib/batch-service";
 import { db } from "@/lib/db";
+import { LOT_RULES_VERSION } from "@/lib/lots";
 import { machineSettings } from "@/lib/machine-settings";
 import { outputSettingsSchema, normalizeSettings } from "@/lib/output-settings";
 import { serializeBatch, serializeFile, serializeJob, serializeLabel } from "@/lib/serializers";
@@ -16,7 +18,13 @@ async function loadBatch(orgId: string, id: string) {
 export const GET = route(async (_req, { params }: IdParams) => {
   const s = await requireSession();
   const { id } = await params;
-  const batch = await loadBatch(s.org.id, id);
+  let batch = await loadBatch(s.org.id, id);
+  // Lote de impressão em massa feito com regras antigas de agrupamento: refaz os lotes uma vez.
+  const raw = (batch.settings ?? {}) as Record<string, unknown>;
+  if (batch.kind === "MASS" && batch.status !== "GENERATING" && raw.lotRulesVersion !== LOT_RULES_VERSION) {
+    await recomputeDuplicates(id);
+    batch = await db.batch.update({ where: { id }, data: { settings: { ...raw, lotRulesVersion: LOT_RULES_VERSION } } });
+  }
   const [files, labels, jobs] = await Promise.all([
     db.sourceFile.findMany({ where: { batchId: id }, orderBy: { uploadIndex: "asc" } }),
     db.label.findMany({ where: { batchId: id }, orderBy: [{ position: "asc" }] }),

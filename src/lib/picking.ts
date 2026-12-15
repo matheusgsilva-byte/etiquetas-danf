@@ -3,7 +3,7 @@
  * de embalar (produto, variação, quantos pedidos e o total de unidades).
  * Usa a mesma regra da tela (por variação ou total do produto, acima de N).
  */
-import { compact, groupLots, MIXED_LOT, type LotLabel } from "./lots";
+import { compact, groupLots, MIXED_LOT, variationId as varId, type LotLabel } from "./lots";
 import { fixBrokenWords } from "./pdf/sku";
 
 const clean = (s: string | null) => (s ? fixBrokenWords(s.replace(/\s+/g, " ").trim()) : s);
@@ -82,8 +82,8 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
     const stores = [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))];
     // Mesmo produto e mesma variação = mesma peça na prateleira: vira uma linha só,
     // mesmo que alguns pedidos tenham levado 2 ou mais (as unidades somam certo).
-    const variationId = compact(clean(first.variation) ?? "");
-    const same = p.rows.find((r) => compact(r.variation ?? "") === variationId);
+    const variationId = varId(clean(first.variation) ?? "");
+    const same = p.rows.find((r) => varId(r.variation ?? "") === variationId);
     if (same) {
       if (orders > same.orders) same.sku = first.sku;
       same.key += `+${g.key}`;

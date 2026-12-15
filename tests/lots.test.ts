@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { groupLots, lotInfo, MIXED_LOT, splitStore } from "../src/lib/lots";
+import { groupLots, lotInfo, mergeLotKeys, MIXED_LOT, splitStore } from "../src/lib/lots";
 import { buildPickList } from "../src/lib/picking";
 import { extractItems, type TextItem } from "../src/lib/pdf/sku";
 
@@ -199,4 +199,14 @@ describe("lista de separação junta a mesma variação", () =>
     const list = buildPickList(labels, { threshold: 1, countBy: "PRODUCT" });
     assert.equal(list.variations, 1);
     assert.deepEqual([list.products[0].rows[0].orders, list.products[0].rows[0].units], [3, 4]);
+  }));
+
+describe("variação escrita diferente em cada loja", () =>
+  it("'GG - 8 a 10 Anos' e 'GG (8 a 10 anos)' do mesmo SKU base viram o mesmo lote", () => {
+    const rows = [
+      { id: "a", lotKey: "x", description: "Kit Tanga Infantil", sku: "TANGA INFANTIL-3-GG-ALLTH", variation: "Sortido, GG - 8 a 10 Anos, 3 UNIDADES", quantity: 1 },
+      { id: "b", lotKey: "y", description: "Kit Tanga Infantil", sku: "TANGA INFANTIL-3-GG-MAXG", variation: "Sortido, GG (8 a 10 anos), 3 UNIDADES", quantity: 1 },
+    ];
+    const m = mergeLotKeys(rows);
+    assert.equal(m.get("a"), m.get("b"));
   }));
