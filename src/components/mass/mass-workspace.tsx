@@ -680,7 +680,8 @@ function MachineSettingsModal({
 /** Lista de separação: o que tirar do estoque para os lotes da máquina. */
 function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: MachineRule; batchId: string }) {
   const [pendingOnly, setPendingOnly] = useState(true);
-  const [open, setOpen] = useState(true);
+  // Começa recolhida: mostra só o total; "Ver lista" abre.
+  const [open, setOpen] = useState(false);
   const list = useMemo(() => buildPickList(labels, rule, { pendingOnly }), [labels, rule, pendingOnly]);
 
   // O que já foi separado (marcado na tela), guardado neste computador.
