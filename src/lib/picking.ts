@@ -79,15 +79,21 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
       products.set(product, p);
     }
     const units = orders * (first.quantity ?? 1);
-    p.rows.push({
-      key: g.key,
-      variation: clean(first.variation),
-      sku: first.sku,
-      quantity: first.quantity,
-      orders,
-      units,
-      stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
-    });
+    const stores = [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))];
+    // Mesmo produto e mesma variação = mesma peça na prateleira: vira uma linha só,
+    // mesmo que alguns pedidos tenham levado 2 ou mais (as unidades somam certo).
+    const variationId = compact(clean(first.variation) ?? "");
+    const same = p.rows.find((r) => compact(r.variation ?? "") === variationId);
+    if (same) {
+      if (orders > same.orders) same.sku = first.sku;
+      same.key += `+${g.key}`;
+      same.orders += orders;
+      same.units += units;
+      same.quantity = null;
+      same.stores = [...new Set([...same.stores, ...stores])];
+    } else {
+      p.rows.push({ key: g.key, variation: clean(first.variation), sku: first.sku, quantity: first.quantity, orders, units, stores });
+    }
     p.orders += orders;
     p.units += units;
   }

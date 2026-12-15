@@ -301,9 +301,15 @@ function ProductRow({
                   label={`Selecionar ${f.variation ?? "variação"}`}
                 />
                 <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-                  <p className="text-sm font-medium text-action">{f.variation ? fixBrokenWords(f.variation) : "Sem variação"}</p>
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-action">
+                    {f.variation ? fixBrokenWords(f.variation) : "Sem variação"}
+                    {f.quantity != null && f.quantity > 1 && (
+                      // Pedido com 2+ do mesmo item: embala junto, por isso é um lote à parte.
+                      <Badge tone="warn">{f.quantity} em cada pedido</Badge>
+                    )}
+                  </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
-                                        {f.sku && <span className="break-all">SKU {f.sku}</span>}
+                    {f.sku && <span className="break-all">SKU {f.sku}</span>}
                     {lot.stores.length > 0 && <span>{lot.stores.join(", ")}</span>}
                     {lot.hasLabel && lot.hasDoc && <span className="text-ok">Etiqueta + DANFE</span>}
                   </p>

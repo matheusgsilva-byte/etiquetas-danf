@@ -188,3 +188,15 @@ describe("lista de separação", () => it("lista de separação: só os lotes da
   assert.equal(byProduct.variations, 2);
   assert.equal(byProduct.units, 14);
 }));
+
+describe("lista de separação junta a mesma variação", () =>
+  it("pedidos com 1 e com 2 unidades da mesma variação viram uma linha", () => {
+    const page = (id: string, lotKey: string, quantity: number) => ({
+      id, lotKey, excluded: false, orderRef: id, docType: "DANFE",
+      description: "Kit Bundex", sku: "BUNDEX-1-P-MAX", variation: "SORTIDO,P, 1 UNIDADE", quantity, store: "MAX", printedAt: null,
+    });
+    const labels = [page("A", "kit|p|1", 1), page("B", "kit|p|1", 1), page("C", "kit|p|2", 2)];
+    const list = buildPickList(labels, { threshold: 1, countBy: "PRODUCT" });
+    assert.equal(list.variations, 1);
+    assert.deepEqual([list.products[0].rows[0].orders, list.products[0].rows[0].units], [3, 4]);
+  }));
