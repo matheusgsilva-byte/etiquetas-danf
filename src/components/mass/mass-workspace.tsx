@@ -8,7 +8,7 @@ import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { buildPickList, type MachineRule } from "@/lib/picking";
 import { fixBrokenWords } from "@/lib/pdf/sku";
-import { compareVariations } from "@/lib/size-order";
+import { compareVariations, variationParts } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
@@ -663,25 +663,48 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
   const [pendingOnly, setPendingOnly] = useState(true);
   const [open, setOpen] = useState(true);
   const list = useMemo(() => buildPickList(labels, rule, { pendingOnly }), [labels, rule, pendingOnly]);
+
+  // O que já foi separado (marcado na tela), guardado neste computador.
+  const storeKey = `lh-pick-${batchId}`;
+  const [done, setDone] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      setDone(new Set(JSON.parse(localStorage.getItem(storeKey) ?? "[]") as string[]));
+    } catch {}
+  }, [storeKey]);
+  const toggle = (key: string) =>
+    setDone((cur) => {
+      const n = new Set(cur);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      try {
+        localStorage.setItem(storeKey, JSON.stringify([...n]));
+      } catch {}
+      return n;
+    });
+  const clearDone = () => {
+    setDone(new Set());
+    try {
+      localStorage.removeItem(storeKey);
+    } catch {}
+  };
+  const allRows = list.products.flatMap((p) => p.rows);
+  const doneCount = allRows.filter((r) => done.has(r.key)).length;
+
   return (
     <section className="glass rounded-2xl border border-line" aria-label="Lista de separação">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ok/15 text-ok" aria-hidden>
           <ClipboardList className="size-5" />
         </span>
-        <div className="min-w-[200px] flex-1">
+        <div className="min-w-[220px] flex-1">
           <h2 className="text-lg leading-tight font-semibold">Lista de separação</h2>
-          <p className="text-sm text-ink-soft tabular-nums">
-            {list.products.length ? (
-              <>
-                Separe para a máquina: <strong className="text-ink">{plural(list.units, "unidade", "unidades")}</strong> ·{" "}
-                {plural(list.orders, "pedido", "pedidos")} · {plural(list.variations, "variação", "variações")}
-              </>
-            ) : pendingOnly ? (
-              "Nada a separar: todos os lotes da máquina já foram impressos."
-            ) : (
-              "Nenhum lote vai para a máquina com a regra atual."
-            )}
+          <p className="text-sm text-ink-soft">
+            {list.products.length
+              ? "Pegue no estoque a quantidade de cada tamanho e marque quando separar."
+              : pendingOnly
+                ? "Nada a separar: todos os lotes da máquina já foram impressos."
+                : "Nenhum lote vai para a máquina com a regra atual."}
           </p>
         </div>
         <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="tablist" aria-label="Quais pedidos">
@@ -723,50 +746,116 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
             Folha A4
           </a>
         </div>
-        {list.products.length > 0 && (
-          <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-sm text-action hover:underline">
-            <ChevronRight className={cx("size-4 transition-transform", open && "rotate-90")} aria-hidden />
-            {open ? "Esconder" : "Ver lista"}
-          </button>
-        )}
       </div>
+
+      {list.products.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line bg-paper/40 px-5 py-3">
+          <p className="text-sm">
+            <span className="figure text-2xl font-semibold tabular-nums">{formatNumber(list.units)}</span>{" "}
+            <span className="text-ink-soft">unidades para separar</span>
+          </p>
+          <p className="text-sm text-ink-soft tabular-nums">
+            {plural(list.products.length, "produto", "produtos")} · {plural(list.variations, "tamanho", "tamanhos")} ·{" "}
+            {plural(list.orders, "pedido", "pedidos")}
+          </p>
+          <div className="ml-auto flex items-center gap-3 text-sm">
+            <span className="h-2 w-28 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span className="block h-full rounded-full bg-ok" style={{ width: `${allRows.length ? (doneCount / allRows.length) * 100 : 0}%` }} />
+            </span>
+            <span className="tabular-nums">
+              <strong>{doneCount}</strong> de {allRows.length} separados
+            </span>
+            {doneCount > 0 && (
+              <button type="button" onClick={clearDone} className="text-ink-soft hover:text-ink hover:underline">
+                Desmarcar
+              </button>
+            )}
+            <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-action hover:underline">
+              <ChevronRight className={cx("size-4 transition-transform", open && "rotate-90")} aria-hidden />
+              {open ? "Esconder" : "Ver lista"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {open && list.products.length > 0 && (
-        <div className="max-h-[520px] overflow-auto border-t border-line">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-raised text-xs text-ink-faint">
-              <tr>
-                <th className="px-5 py-2 text-left font-medium">Variação</th>
-                <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">SKU</th>
-                <th className="px-3 py-2 text-right font-medium">Pedidos</th>
-                <th className="px-5 py-2 text-right font-medium">Separar</th>
-              </tr>
-            </thead>
-            {list.products.map((p) => (
-              <tbody key={p.title} className="border-b border-line last:border-0">
-                <tr className="bg-paper/40">
-                  <th colSpan={4} className="px-5 pt-3 pb-1.5 text-left font-normal">
-                    <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-                      <span className="text-[15px] font-semibold">{p.title}</span>
-                      <span className="text-ink-soft tabular-nums">
-                        {plural(p.orders, "pedido", "pedidos")} · <strong className="text-ink">{plural(p.units, "unidade", "unidades")}</strong>
-                      </span>
-                    </span>
-                  </th>
-                </tr>
-                {p.rows.map((r) => (
-                  <tr key={r.key} className="border-t border-line/60">
-                    <td className="px-5 py-2">
-                      <span className="font-medium text-action">{r.variation ?? "Sem variação"}</span>
-                      <span className="block text-xs break-all text-ink-faint sm:hidden">{r.sku ?? ""}</span>
-                    </td>
-                    <td className="hidden px-3 py-2 break-all text-ink-soft sm:table-cell">{r.sku ?? "—"}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatNumber(r.orders)}</td>
-                    <td className="figure px-5 py-2 text-right text-lg font-semibold tabular-nums">{formatNumber(r.units)}</td>
-                  </tr>
+        <div className="max-h-[640px] space-y-4 overflow-auto border-t border-line p-4">
+          {list.products.map((p) => {
+            // Agrupa por kit (quantas unidades vêm no anúncio).
+            const kits = new Map<string, { kit: number | null; rows: typeof p.rows }>();
+            for (const r of p.rows) {
+              const kit = variationParts(r.variation).kit;
+              const k = String(kit ?? "");
+              if (!kits.has(k)) kits.set(k, { kit, rows: [] });
+              kits.get(k)!.rows.push(r);
+            }
+            return (
+              <article key={p.title} className="overflow-hidden rounded-xl border border-line bg-raised">
+                <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3">
+                  <h3 className="text-[15px] leading-snug font-semibold">{p.title}</h3>
+                  <p className="shrink-0 text-sm text-ink-soft tabular-nums">
+                    <strong className="text-ink">{formatNumber(p.units)}</strong> unidades
+                  </p>
+                </header>
+                {[...kits.values()].map(({ kit, rows }) => (
+                  <div key={String(kit)}>
+                    {(kit != null || kits.size > 1) && (
+                      <p className="border-b border-line bg-paper/40 px-4 py-1.5 text-xs font-medium text-ink-soft">
+                        {kit != null ? `Kit com ${plural(kit, "unidade", "unidades")}` : "Sem kit"}
+                      </p>
+                    )}
+                    <ul className="divide-y divide-line">
+                      {rows.map((r) => {
+                        const parts = variationParts(r.variation);
+                        const isDone = done.has(r.key);
+                        return (
+                          <li key={r.key}>
+                            <label
+                              className={cx(
+                                "flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors hover:bg-paper/50",
+                                isDone && "opacity-50",
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isDone}
+                                onChange={() => toggle(r.key)}
+                                className="size-5 shrink-0 accent-[var(--color-ok)]"
+                                aria-label={`Separado: ${r.variation ?? "sem variação"}`}
+                              />
+                              <span
+                                className={cx(
+                                  "grid h-10 min-w-12 shrink-0 place-items-center rounded-lg px-2 text-lg font-bold",
+                                  parts.size ? "bg-action-soft text-action" : "bg-line/60 text-ink-faint",
+                                )}
+                              >
+                                {parts.size ?? "—"}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className={cx("block text-[15px] font-medium", isDone && "line-through")}>
+                                  {parts.age ?? (parts.size ? parts.rest || "Tamanho " + parts.size : r.variation ?? "Sem variação")}
+                                </span>
+                                <span className="block truncate text-xs text-ink-faint">
+                                  {[parts.age ? parts.rest : null, r.sku].filter(Boolean).join(" · ")}
+                                </span>
+                              </span>
+                              <span className="hidden text-right text-xs text-ink-faint sm:block">
+                                {plural(r.orders, "pedido", "pedidos")}
+                              </span>
+                              <span className="w-16 shrink-0 text-right">
+                                <span className="figure block text-2xl leading-none font-semibold tabular-nums">{formatNumber(r.units)}</span>
+                                <span className="text-[11px] text-ink-faint">{r.units === 1 ? "unidade" : "unidades"}</span>
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                 ))}
-              </tbody>
-            ))}
-          </table>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

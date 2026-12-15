@@ -64,3 +64,60 @@ export function compareVariations(
     text(a.sku, b.sku)
   );
 }
+
+export interface VariationParts {
+  /** Unidades do kit ("5 UNIDADES" → 5). */
+  kit: number | null;
+  /** Tamanho em letra (P, M, G, GG…). */
+  size: string | null;
+  /** Idade ("4 a 6 anos", "8 anos"). */
+  age: string | null;
+  /** O que sobrou (cor, "Sortido", "Multicolorido"…), já limpo. */
+  rest: string;
+}
+
+/** Separa a variação em kit, tamanho e idade para mostrar de forma simples. */
+export function variationParts(variation: string | null | undefined): VariationParts {
+  const raw = (variation ?? "").trim();
+  let rest = raw;
+  let kit: number | null = null;
+  const kitM = rest.match(/(\d+)\s*(?:unidades?|unid\.?|pares?|pe[çc]as?)\b/i);
+  if (kitM) {
+    kit = Number(kitM[1]);
+    rest = rest.replace(kitM[0], " ");
+  }
+  let age: string | null = null;
+  const range = rest.match(/(\d+)\s*(?:a|-|–|até)\s*(\d+)\s*(anos?|y|meses)?/i);
+  const single = rest.match(/(\d+)\s*(anos?|y|meses)\b/i);
+  if (range && (range[3] || /\banos?\b|\by\b/i.test(rest))) {
+    age = `${range[1]} a ${range[2]} ${/mes/i.test(range[3] ?? "") ? "meses" : "anos"}`;
+    rest = rest.replace(range[0], " ");
+  } else if (single) {
+    age = `${single[1]} ${/mes/i.test(single[2]) ? "meses" : "anos"}`;
+    rest = rest.replace(single[0], " ");
+  }
+  let size: string | null = null;
+  const pair = fold(rest).match(/(?:^|[^A-Z0-9])([A-Z]{1,3})\/([A-Z]{1,3})(?=[^A-Z0-9]|$)/);
+  if (pair && LETTER_RANK.has(pair[1]) && LETTER_RANK.has(pair[2])) {
+    size = `${pair[1]}/${pair[2]}`;
+    rest = rest.replace(new RegExp(`${pair[1]}\\s*/\\s*${pair[2]}`, "i"), " ");
+  }
+  for (const t of size ? [] : fold(rest).split(/[^A-Z0-9]+/).filter(Boolean)) {
+    if (LETTER_RANK.has(t)) {
+      size = t;
+      rest = rest.replace(new RegExp(`(^|[^A-Za-z0-9])${t}(?=[^A-Za-z0-9]|$)`, "i"), "$1 ");
+      break;
+    }
+  }
+  if (!size && /tamanho\s+[úu]nico/i.test(rest)) {
+    size = "Único";
+    rest = rest.replace(/tamanho\s+[úu]nico/i, " ");
+  }
+  rest = rest
+    .replace(/[(),\-–/|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // "SORTIDO" → "Sortido" (mais fácil de ler).
+  if (rest && rest === rest.toUpperCase()) rest = rest.charAt(0) + rest.slice(1).toLowerCase();
+  return { kit, size, age, rest };
+}
