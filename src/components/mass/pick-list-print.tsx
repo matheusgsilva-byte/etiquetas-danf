@@ -182,7 +182,7 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
             <thead>
               <tr>
                 <th colSpan={5} className="p-0 text-left font-normal">
-                  <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[6.5pt]">
+                  <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
                     <span>
                       Lista de separação · {name} · {all ? "todos os pedidos" : "a imprimir"}
                     </span>
@@ -191,10 +191,10 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 bg-black px-[2mm] py-[1mm] text-white">
-                    <span className="text-[10pt] leading-tight font-bold">{p.title}</span>
+                    <span className="text-[11pt] leading-tight font-bold">{p.title}</span>
                     <span className="shrink-0 text-right leading-none">
-                      <span className="block text-[15pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
-                      <span className="text-[7pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
+                      <span className="block text-[17pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
+                      <span className="text-[8pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
                     </span>
                   </div>
                 </th>
@@ -209,7 +209,7 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
                   if (kit != null)
                     out.push(
                       <tr key={`${r.key}-kit`}>
-                        <td colSpan={5} className="border-b-[0.3mm] border-black pt-[1mm] pb-[0.2mm] text-[7.5pt] font-bold">
+                        <td colSpan={5} className="border-b-[0.3mm] border-black pt-[1.2mm] pb-[0.3mm] text-[10pt] font-bold">
                           Kit com {plural(kit, "unidade", "unidades")}
                         </td>
                       </tr>,
@@ -218,19 +218,19 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
                 out.push(
                   <tr key={r.key} className="border-b-[0.2mm] border-neutral-400">
                     <td className="w-[7mm] py-[0.35mm]">
-                      <span className="block size-[4mm] border-[0.35mm] border-black" aria-hidden />
+                      <span className="block size-[4.5mm] border-[0.35mm] border-black" aria-hidden />
                     </td>
-                    <td className="w-[13mm] py-[0.35mm]">
-                      <span className="block min-w-[10mm] border-[0.4mm] border-black px-[1mm] text-center text-[10pt] leading-[1.25] font-bold">
+                    <td className="w-[15mm] py-[0.35mm]">
+                      <span className="block min-w-[12mm] border-[0.4mm] border-black px-[1mm] text-center text-[12pt] leading-[1.25] font-bold">
                         {v.size ?? "—"}
                       </span>
                     </td>
                     <td className="py-[0.35mm] pl-[2mm]">
-                      <span className="block text-[8.5pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
-                      <span className="block text-[6.5pt] leading-[1.1] break-all">{r.sku ?? ""}</span>
+                      <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
+                      <span className="block text-[7.5pt] leading-[1.15] break-all">{r.sku ?? ""}</span>
                     </td>
-                    <td className="w-[16mm] py-[0.35mm] text-right text-[7pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</td>
-                    <td className="w-[14mm] py-[0.35mm] text-right text-[14pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</td>
+                    <td className="w-[19mm] py-[0.35mm] text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</td>
+                    <td className="w-[16mm] py-[0.35mm] text-right text-[17pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</td>
                   </tr>,
                 );
                 return out;
@@ -238,7 +238,7 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={5} className="pt-[1mm] text-[6pt] text-neutral-600">
+                <td colSpan={5} className="pt-[1mm] text-[7pt] text-neutral-600">
                   LabelHub · {when} · Separado por: ______________
                 </td>
               </tr>
