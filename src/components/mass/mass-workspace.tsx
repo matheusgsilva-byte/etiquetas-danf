@@ -8,6 +8,7 @@ import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { buildPickList, type MachineRule } from "@/lib/picking";
 import { fixBrokenWords } from "@/lib/pdf/sku";
+import { compareVariations } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
@@ -19,9 +20,8 @@ const UPLOAD_CONCURRENCY = 3;
 type SortBy = "SIZE" | "PRODUCT" | "SKU";
 
 /** Ordem por SKU com números em ordem natural (KIT 3 < KIT 6 < KIT 9; 2A4 < 4A6 < 6A8 < 8A10). */
-const bySku = (a: LotView, b: LotView) =>
-  (a.first.sku ?? "￿").localeCompare(b.first.sku ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" }) ||
-  (a.first.variation ?? "").localeCompare(b.first.variation ?? "", "pt-BR", { numeric: true });
+/** Variações na ordem natural: kit (unidades), tamanho (P, M, G, GG… / 2 a 4, 4 a 6…), SKU. */
+const bySku = (a: LotView, b: LotView) => compareVariations(a.first, b.first);
 
 /** Chave para comparar textos (sem acentos, espaços e maiúsculas). */
 const norm = (s: string | null | undefined) => (s ? compact(s) : "");
@@ -958,7 +958,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const variationOptions = optionsOf(
     productLots.filter((l) => !fProduct || norm(l.first.description ?? l.first.sku) === fProduct),
     (l) => [l.first.variation],
-  );
+  ).sort((a, b) => compareVariations({ variation: a.label }, { variation: b.label }));
   const storeOptions = optionsOf(productLots, (l) => l.stores);
   const qtyOptions = optionsOf(productLots, (l) => [l.first.quantity != null ? String(l.first.quantity) : null]);
   const filtersOn = !!(fProduct || fVariation || fStore || fQty || query.trim());
@@ -1028,7 +1028,12 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     const list = [...map.values()];
     for (const g of list) if (g.printed < g.orders) g.printedAt = null;
     if (sortBy === "PRODUCT") list.sort((a, b) => a.title.localeCompare(b.title, "pt-BR") || b.orders - a.orders);
-    else if (sortBy === "SKU") list.sort((a, b) => bySku(a.lots[0], b.lots[0]) || b.orders - a.orders);
+    else if (sortBy === "SKU")
+      list.sort(
+        (a, b) =>
+          (a.lots[0].first.sku ?? "￿").localeCompare(b.lots[0].first.sku ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" }) ||
+          b.orders - a.orders,
+      );
     else list.sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title, "pt-BR"));
     return list;
   }, [visible, sortBy, threshold, countBy, productTotals]);

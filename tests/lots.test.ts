@@ -145,7 +145,6 @@ describe("Etiqueta + DANFE do mesmo pedido", () => {
   });
 });
 
-import { mergeLotKeys } from "../src/lib/lots";
 
 describe("Juntar lotes do mesmo produto", () => {
   const row = (id: string, description: string | null, sku: string | null, variation = "Sortido, 12 anos", quantity = 1) => ({
@@ -209,4 +208,15 @@ describe("variação escrita diferente em cada loja", () =>
     ];
     const m = mergeLotKeys(rows);
     assert.equal(m.get("a"), m.get("b"));
+  }));
+
+import { compareVariations } from "../src/lib/size-order";
+
+describe("ordem das variações por tamanho", () =>
+  it("kit, depois P, M, G, GG e idades 2 a 4, 4 a 6…", () => {
+    const v = ["SORTIDO,GG, 1 UNIDADE", "SORTIDO,P, 1 UNIDADE", "Sortido, G (6 a 8 anos), 5 UNIDADES", "SORTIDO,G, 1 UNIDADE", "Sortido, M - 4 a 6 Anos, 5 UNIDADES", "SORTIDO,M, 1 UNIDADE", "Sortido, GG - 8 a 10 Anos, 5 UNIDADES"];
+    assert.deepEqual(
+      v.map((variation) => ({ variation })).sort(compareVariations).map((x) => x.variation),
+      ["SORTIDO,P, 1 UNIDADE", "SORTIDO,M, 1 UNIDADE", "SORTIDO,G, 1 UNIDADE", "SORTIDO,GG, 1 UNIDADE", "Sortido, M - 4 a 6 Anos, 5 UNIDADES", "Sortido, G (6 a 8 anos), 5 UNIDADES", "Sortido, GG - 8 a 10 Anos, 5 UNIDADES"],
+    );
   }));

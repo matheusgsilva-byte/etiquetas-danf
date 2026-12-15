@@ -5,6 +5,7 @@
  */
 import { compact, groupLots, MIXED_LOT, variationId as varId, type LotLabel } from "./lots";
 import { fixBrokenWords } from "./pdf/sku";
+import { compareVariations } from "./size-order";
 
 const clean = (s: string | null) => (s ? fixBrokenWords(s.replace(/\s+/g, " ").trim()) : s);
 
@@ -99,7 +100,7 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
   }
 
   const list = [...products.values()];
-  for (const p of list) p.rows.sort((a, b) => byText(a.sku, b.sku) || byText(a.variation, b.variation));
+  for (const p of list) p.rows.sort((a, b) => compareVariations(a, b) || byText(a.sku, b.sku));
   list.sort((a, b) => b.units - a.units || a.title.localeCompare(b.title, "pt-BR"));
   return {
     products: list,
