@@ -5,6 +5,8 @@
 import { db } from "./db";
 import { countOrders, groupLots, MIXED_LOT } from "./lots";
 import { normalizeSettings } from "./output-settings";
+import { fixBrokenWords } from "./pdf/sku";
+import { machineLotKeys, type MachineRule } from "./picking";
 
 /** Impressões em massa consideradas "abertas": atualizadas nos últimos dias. */
 const OPEN_DAYS = 7;
@@ -30,9 +32,11 @@ export interface PendingLot {
   variation: string | null;
   quantity: number | null;
   mixed: boolean;
+  /** Vai para a máquina (regra da empresa); senão, sai no PDF unificado. */
+  machine: boolean;
 }
 
-export async function massSummary(orgId: string, startOfToday: Date) {
+export async function massSummary(orgId: string, startOfToday: Date, rule: MachineRule) {
   const since = new Date(Date.now() - OPEN_DAYS * 86_400_000);
   const [batches, todayJobs] = await Promise.all([
     db.batch.findMany({
@@ -46,7 +50,7 @@ export async function massSummary(orgId: string, startOfToday: Date) {
         updatedAt: true,
         labels: {
           where: { excluded: false, file: { status: "READY" } },
-          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true, orderRef: true, docType: true, printedAt: true },
+          select: { id: true, lotKey: true, excluded: true, description: true, sku: true, variation: true, quantity: true, store: true, orderRef: true, docType: true, printedAt: true },
         },
       },
     }),
@@ -60,6 +64,7 @@ export async function massSummary(orgId: string, startOfToday: Date) {
   const pending: PendingLot[] = [];
   for (const b of batches) {
     const lots = groupLots(b.labels);
+    const machine = machineLotKeys(lots, rule);
     // Pedido impresso: alguma página dele (em qualquer lote) já saiu num PDF.
     const printedSet = new Set(b.labels.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
     const printed = printedSet.size;
@@ -72,13 +77,14 @@ export async function massSummary(orgId: string, startOfToday: Date) {
       }
       const first = lot.labels.find((l) => l.docType !== "LABEL") ?? lot.labels[0];
       pending.push({
+        machine: machine.has(lot.key),
         batchId: b.id,
         batchName: b.name,
         key: lot.key,
         count: lot.orders - printedOrders.size,
-        description: first.description,
+        description: first.description ? fixBrokenWords(first.description) : null,
         sku: first.sku,
-        variation: first.variation,
+        variation: first.variation ? fixBrokenWords(first.variation) : null,
         quantity: first.quantity,
         mixed: lot.key === MIXED_LOT,
       });
@@ -95,16 +101,19 @@ export async function massSummary(orgId: string, startOfToday: Date) {
     });
   }
 
-  // Maiores lotes primeiro (rendem mais na máquina); pedidos mistos por último.
-  pending.sort((a, b) => Number(a.mixed) - Number(b.mixed) || b.count - a.count);
+  // Maiores lotes da máquina primeiro (rendem mais).
+  pending.sort((a, b) => b.count - a.count);
+  const machinePending = pending.filter((l) => l.machine);
 
   return {
     pendingOrders: pending.reduce((a, l) => a + l.count, 0),
-    pendingLots: pending.filter((l) => !l.mixed).length,
-    pendingManual: pending.filter((l) => l.mixed).reduce((a, l) => a + l.count, 0),
+    machineOrders: machinePending.reduce((a, l) => a + l.count, 0),
+    unifiedOrders: pending.filter((l) => !l.machine).reduce((a, l) => a + l.count, 0),
+    pendingLots: machinePending.length,
+    rule,
     printedToday: todayJobs.reduce((a, j) => a + j.labelsIncluded, 0),
     lotsPrintedToday: todayJobs.reduce((a, j) => a + (normalizeSettings(j.settings).lotKeys?.length ?? 0), 0),
-    nextLots: pending.slice(0, 8),
+    nextLots: machinePending.slice(0, 8),
     batches: progress.filter((p) => p.orders > p.printed).slice(0, 6),
   };
 }

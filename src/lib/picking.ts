@@ -52,24 +52,38 @@ const titleOf = (l: PickLabel) => clean(l.description) ?? l.sku ?? "Produto sem 
 const byText = (a: string | null, b: string | null) =>
   (a ?? "￿").localeCompare(b ?? "￿", "pt-BR", { numeric: true, sensitivity: "base" });
 
+/**
+ * Quais lotes vão para a máquina (mesma regra da tela): por variação, o lote passa
+ * de N pedidos; por produto, a soma das variações do produto passa de N.
+ */
+export function machineLotKeys<T extends PickLabel>(lots: { key: string; orders: number; labels: T[] }[], rule: MachineRule): Set<string> {
+  const productOf = (g: { labels: T[] }) => compact(titleOf(g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0]));
+  const totals = new Map<string, number>();
+  for (const g of lots) if (g.key !== MIXED_LOT) totals.set(productOf(g), (totals.get(productOf(g)) ?? 0) + g.orders);
+  return new Set(
+    lots
+      .filter((g) => g.key !== MIXED_LOT)
+      .filter((g) => (rule.countBy === "PRODUCT" ? (totals.get(productOf(g)) ?? 0) > rule.threshold : g.orders > rule.threshold))
+      .map((g) => g.key),
+  );
+}
+
 export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pendingOnly?: boolean } = {}): PickList {
   const live = labels.filter((l) => !l.excluded);
   const printed = new Set(live.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
   const lots = groupLots(live).filter((g) => g.key !== MIXED_LOT);
 
-  const productTotals = new Map<string, number>();
   const info = lots.map((g) => {
     // Produto, tamanho e quantidade vêm do DANFE/declaração quando houver.
     const first = g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0];
     const product = compact(titleOf(first));
-    productTotals.set(product, (productTotals.get(product) ?? 0) + g.orders);
     return { g, first, product };
   });
 
+  const machine = machineLotKeys(lots, rule);
   const products = new Map<string, PickProduct>();
   for (const { g, first, product } of info) {
-    const toMachine = rule.countBy === "PRODUCT" ? (productTotals.get(product) ?? 0) > rule.threshold : g.orders > rule.threshold;
-    if (!toMachine) continue;
+    if (!machine.has(g.key)) continue;
     const orders = opts.pendingOnly
       ? new Set(g.labels.map((l) => l.orderRef ?? l.id).filter((k) => !printed.has(k))).size
       : g.orders;

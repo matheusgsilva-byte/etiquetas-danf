@@ -258,7 +258,7 @@ function ProductRow({
           </span>
         </button>
         <div className="ml-auto flex items-center gap-4 pl-8 sm:pl-0">
-          <div className="text-right">
+          <div className="min-w-14 text-right">
             <span className="figure block text-3xl leading-none font-semibold">{formatNumber(group.orders)}</span>
             <span className="text-xs text-ink-faint">{group.orders === 1 ? "pedido" : "pedidos"}</span>
           </div>
@@ -272,13 +272,14 @@ function ProductRow({
             />
           </div>
           {/* Imprime pela variação; o pai só imprime quando o produto tem uma variação só. */}
-          {group.lots.length === 1 ? (
-            <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
-              <Printer className="size-4" aria-hidden /> Imprimir
-            </Button>
-          ) : (
-            <span className="hidden w-[108px] shrink-0 sm:block" aria-hidden />
-          )}
+          {/* Coluna de ação com largura fixa: números e situação ficam alinhados em todas as linhas. */}
+          <div className={cx("shrink-0 justify-end sm:flex sm:w-[112px]", group.lots.length === 1 ? "flex" : "hidden")}>
+            {group.lots.length === 1 && (
+              <Button size="sm" variant={group.printedAt ? "secondary" : "primary"} onClick={() => onPrint(keys)} disabled={disabled}>
+                <Printer className="size-4" aria-hidden /> Imprimir
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -333,7 +334,7 @@ function ProductRow({
                   </p>
                 </div>
                 <div className="ml-auto flex items-center gap-4">
-                  <div className="text-right">
+                  <div className="min-w-14 text-right">
                     <span className="figure block text-xl leading-none font-semibold">{formatNumber(lot.orders)}</span>
                     <span className="text-[11px] text-ink-faint">{lot.orders === 1 ? "pedido" : "pedidos"}</span>
                   </div>
@@ -346,18 +347,18 @@ function ProductRow({
                       disabled={disabled}
                     />
                   </div>
-                  {group.lots.length > 1 ? (
-                    <Button
-                      size="sm"
-                      variant={lot.printedOrders >= lot.orders ? "secondary" : "primary"}
-                      onClick={() => onPrint([lot.key])}
-                      disabled={disabled}
-                    >
-                      <Printer className="size-4" aria-hidden /> Imprimir
-                    </Button>
-                  ) : (
-                    <span className="hidden w-[108px] shrink-0 sm:block" aria-hidden />
-                  )}
+                  <div className={cx("shrink-0 justify-end sm:flex sm:w-[112px]", group.lots.length > 1 ? "flex" : "hidden")}>
+                    {group.lots.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant={lot.printedOrders >= lot.orders ? "secondary" : "primary"}
+                        onClick={() => onPrint([lot.key])}
+                        disabled={disabled}
+                      >
+                        <Printer className="size-4" aria-hidden /> Imprimir
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </li>
               </Fragment>

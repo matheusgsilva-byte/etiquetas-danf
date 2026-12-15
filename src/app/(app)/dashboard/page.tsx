@@ -7,6 +7,7 @@ import { JobStatusBadge } from "@/components/badges";
 import { Alert, Badge, ButtonLink, Card, cx, EmptyState, ProgressBar, Spinner } from "@/components/ui";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatDuration, formatNumber, plural } from "@/lib/format";
+import { fixBrokenWords } from "@/lib/pdf/sku";
 import type { JobDto } from "@/lib/serializers";
 
 interface Dashboard {
@@ -32,8 +33,10 @@ interface Dashboard {
 
 interface MassSummary {
   pendingOrders: number;
+  machineOrders: number;
+  unifiedOrders: number;
   pendingLots: number;
-  pendingManual: number;
+  rule: { threshold: number; countBy: "VARIATION" | "PRODUCT" };
   printedToday: number;
   lotsPrintedToday: number;
   nextLots: {
@@ -65,16 +68,24 @@ function MachinePanel({ mass }: { mass: MassSummary }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <TodayFigure label="Pedidos a imprimir" value={mass.pendingOrders} note={mass.pendingManual ? `${formatNumber(mass.pendingManual)} para embalar manualmente` : "na fila da máquina"} />
-        <TodayFigure label="Lotes a imprimir" value={mass.pendingLots} note="produtos iguais agrupados" />
+        <TodayFigure
+          label="Pedidos a imprimir"
+          value={mass.pendingOrders}
+          note={`${formatNumber(mass.machineOrders)} na máquina · ${formatNumber(mass.unifiedOrders)} no PDF unificado`}
+        />
+        <TodayFigure
+          label="Tamanhos para a máquina"
+          value={mass.pendingLots}
+          note={`${mass.rule.countBy === "PRODUCT" ? "produtos" : "variações"} com mais de ${mass.rule.threshold} pedidos`}
+        />
         <TodayFigure label="Páginas impressas hoje" value={mass.printedToday} note="pela impressão em massa" />
         <TodayFigure label="Lotes impressos hoje" value={mass.lotsPrintedToday} note="enviados para a máquina" />
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <Card title="Próximos lotes" description="Maiores primeiro: rendem mais na máquina" bodyClassName="px-5 py-1">
+        <Card title="Próximos lotes da máquina" description="Maiores primeiro: rendem mais na máquina" bodyClassName="px-5 py-1">
           {mass.nextLots.length === 0 ? (
-            <EmptyState icon={<Boxes className="size-7" />} title="Nenhum lote esperando">
+            <EmptyState icon={<Boxes className="size-7" />} title="Nenhum lote esperando a máquina">
               Envie os PDFs da UpSeller na Impressão em massa para montar a fila.
             </EmptyState>
           ) : (
@@ -91,7 +102,7 @@ function MachinePanel({ mass }: { mass: MassSummary }) {
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         {!l.mixed && l.variation && <Badge tone="info">{l.variation}</Badge>}
-                        {!l.mixed && l.quantity != null && <Badge tone="neutral">{plural(l.quantity, "unidade", "unidades")}</Badge>}
+                        {!l.mixed && l.quantity != null && l.quantity > 1 && <Badge tone="warn">{l.quantity} em cada pedido</Badge>}
                         <span className="truncate text-xs text-ink-faint">{l.batchName}</span>
                       </span>
                     </span>
@@ -307,7 +318,7 @@ export default function DashboardPage() {
                         <span className="min-w-0" title={p.description ?? p.lotKey}>
                           <span className="block truncate">{p.description ?? p.lotKey.split("|")[0]}</span>
                           <span className="block truncate text-xs text-action">
-                            {[p.variation, p.quantity != null ? plural(p.quantity, "unidade", "unidades") : null].filter(Boolean).join(" · ")}
+                            {p.variation ? fixBrokenWords(p.variation) : ""}
                           </span>
                         </span>
                         <span className="figure shrink-0 text-base font-semibold">{formatNumber(p.count)}</span>

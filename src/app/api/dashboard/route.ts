@@ -1,4 +1,5 @@
 import { json, requireSession, route } from "@/lib/api";
+import { machineSettings } from "@/lib/machine-settings";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
 import { massSummary } from "@/lib/mass-summary";
@@ -49,7 +50,7 @@ export const GET = route(async (req) => {
       WHERE b."orgId" = ${orgId} AND l."createdAt" >= ${since} AND l."excluded" = false
       GROUP BY l."store"`,
     db.batch.count({ where: { orgId, kind: "MASS", status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
-    massSummary(orgId, startOfToday),
+    massSummary(orgId, startOfToday, machineSettings(s.org)),
   ]);
 
   const byMarketplace: Record<string, number> = {};
