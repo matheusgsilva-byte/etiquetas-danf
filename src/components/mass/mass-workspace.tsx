@@ -762,13 +762,22 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
         </div>
         <div className="flex gap-2">
           <a
+            href={`/separacao/${batchId}?formato=lista${pendingOnly ? "" : "&todos=1"}`}
+            target="_blank"
+            rel="noopener"
+            title="Um produto por etiqueta 10×15 (deitada), com todos os tamanhos"
+            className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
+          >
+            <Printer className="size-4" aria-hidden /> Imprimir lista 10×15
+          </a>
+          <a
             href={`/separacao/${batchId}?formato=10x15${pendingOnly ? "" : "&todos=1"}`}
             target="_blank"
             rel="noopener"
-            title="Uma etiqueta por variação, na impressora térmica"
-            className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
+            title="Uma etiqueta por tamanho, com o número grande"
+            className={cx(buttonClass("ghost", "sm"), !list.products.length && "pointer-events-none opacity-50")}
           >
-            <Printer className="size-4" aria-hidden /> Imprimir 10×15
+            Uma por tamanho
           </a>
           <a
             href={`/separacao/${batchId}?formato=a4${pendingOnly ? "" : "&todos=1"}`}

@@ -15,5 +15,5 @@ export default async function PickListPage({
   if (!(await getSession())) redirect("/login");
   const { id } = await params;
   const { todos, formato } = await searchParams;
-  return <PickListPrint batchId={id} all={todos === "1"} format={formato === "a4" ? "A4" : "10x15"} />;
+  return <PickListPrint batchId={id} all={todos === "1"} format={formato === "a4" ? "A4" : formato === "10x15" ? "10x15" : "lista"} />;
 }

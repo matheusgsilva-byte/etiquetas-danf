@@ -38,10 +38,15 @@ export const compact = (s: string) => fold(s).replace(/\s+/g, "");
  * Identidade da variação: só letras e números. "GG - 8 a 10 Anos" e "GG (8 a 10 anos)"
  * são a mesma variação escrita de jeitos diferentes em cada loja.
  */
-export const variationId = (s: string) => fold(s).replace(/[^A-Z0-9]/g, "");
+export const variationId = (s: string) =>
+  fold(s)
+    // "3 UNIDADE" e "3 UNIDADES" (singular/plural de cada loja) são a mesma coisa.
+    .replace(/\b(UNIDADE|PECA|PC)S?\b/g, "$1")
+    .replace(/\bPARES\b/g, "PAR")
+    .replace(/[^A-Z0-9]/g, "");
 
 /** Muda quando a regra que forma os lotes muda: lotes antigos são refeitos ao abrir. */
-export const LOT_RULES_VERSION = 2;
+export const LOT_RULES_VERSION = 3;
 
 /** Separa o código da loja do fim do SKU, quando reconhecido. */
 export function splitStore(sku: string): { base: string; store: string | null } {

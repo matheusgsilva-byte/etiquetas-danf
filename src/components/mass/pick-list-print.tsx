@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { buildPickList } from "@/lib/picking";
+import { variationParts } from "@/lib/size-order";
 import type { BatchDetail } from "../unify/types";
 
 /** Lista de separação em folha A4, com caixinhas para ir marcando no estoque. */
-export function PickListPrint({ batchId, all, format }: { batchId: string; all: boolean; format: "A4" | "10x15" }) {
+export function PickListPrint({ batchId, all, format }: { batchId: string; all: boolean; format: "A4" | "10x15" | "lista" }) {
   const [data, setData] = useState<BatchDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -27,6 +28,7 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
   if (!data || !list) return <p className="p-8 text-sm">Carregando a lista…</p>;
 
   if (format === "10x15") return <PickLabels name={data.batch.name} list={list} />;
+  if (format === "lista") return <PickSheets name={data.batch.name} list={list} all={all} />;
 
   return (
     <div className="pick-sheet mx-auto max-w-[800px] bg-white p-8 text-[13px] text-black print:p-0">
@@ -151,6 +153,99 @@ function PickLabels({ name, list }: { name: string; list: ReturnType<typeof buil
           </div>
         </section>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Lista deitada (15 × 10), um produto por etiqueta: faixa com o produto e o total,
+ * dividido por kit, tamanho em destaque, SKU pequeno e o número para separar.
+ * Produto com muitos tamanhos continua na etiqueta seguinte, repetindo o cabeçalho.
+ */
+function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof buildPickList>; all: boolean }) {
+  const when = formatDateTime(new Date().toISOString());
+  return (
+    <div className="mx-auto w-[150mm] space-y-4 py-4 text-black print:space-y-0 print:py-0" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+      <style>{`
+        @page { size: 150mm 100mm; margin: 4mm; }
+        html, body { background: #fff !important; margin: 0; }
+        .sheet { break-before: page; background: #fff; box-shadow: 0 0 0 1px #ccc; padding: 4mm; }
+        .sheet:first-child { break-before: auto; }
+        @media print { .sheet { box-shadow: none; padding: 0; } }
+        .sheet thead { display: table-header-group; }
+        .sheet tr { break-inside: avoid; }
+      `}</style>
+      {list.products.map((p, i) => {
+        let kit: number | null | undefined;
+        return (
+          <table key={p.title} className="sheet w-full border-collapse">
+            <thead>
+              <tr>
+                <th colSpan={5} className="p-0 text-left font-normal">
+                  <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[6.5pt]">
+                    <span>
+                      Lista de separação · {name} · {all ? "todos os pedidos" : "a imprimir"}
+                    </span>
+                    <span className="shrink-0">
+                      Produto {i + 1} de {list.products.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 bg-black px-[2mm] py-[1mm] text-white">
+                    <span className="text-[10pt] leading-tight font-bold">{p.title}</span>
+                    <span className="shrink-0 text-right leading-none">
+                      <span className="block text-[15pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
+                      <span className="text-[7pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
+                    </span>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {p.rows.flatMap((r) => {
+                const v = variationParts(r.variation);
+                const out = [];
+                if (v.kit !== kit) {
+                  kit = v.kit;
+                  if (kit != null)
+                    out.push(
+                      <tr key={`${r.key}-kit`}>
+                        <td colSpan={5} className="border-b-[0.3mm] border-black pt-[1mm] pb-[0.2mm] text-[7.5pt] font-bold">
+                          Kit com {plural(kit, "unidade", "unidades")}
+                        </td>
+                      </tr>,
+                    );
+                }
+                out.push(
+                  <tr key={r.key} className="border-b-[0.2mm] border-neutral-400">
+                    <td className="w-[7mm] py-[0.35mm]">
+                      <span className="block size-[4mm] border-[0.35mm] border-black" aria-hidden />
+                    </td>
+                    <td className="w-[13mm] py-[0.35mm]">
+                      <span className="block min-w-[10mm] border-[0.4mm] border-black px-[1mm] text-center text-[10pt] leading-[1.25] font-bold">
+                        {v.size ?? "—"}
+                      </span>
+                    </td>
+                    <td className="py-[0.35mm] pl-[2mm]">
+                      <span className="block text-[8.5pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
+                      <span className="block text-[6.5pt] leading-[1.1] break-all">{r.sku ?? ""}</span>
+                    </td>
+                    <td className="w-[16mm] py-[0.35mm] text-right text-[7pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</td>
+                    <td className="w-[14mm] py-[0.35mm] text-right text-[14pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</td>
+                  </tr>,
+                );
+                return out;
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={5} className="pt-[1mm] text-[6pt] text-neutral-600">
+                  LabelHub · {when} · Separado por: ______________
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        );
+      })}
     </div>
   );
 }
