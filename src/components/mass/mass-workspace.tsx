@@ -714,19 +714,32 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
   return (
     <section className="glass rounded-2xl border border-line" aria-label="Lista de separação">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ok/15 text-ok" aria-hidden>
-          <ClipboardList className="size-5" />
-        </span>
-        <div className="min-w-[220px] flex-1">
-          <h2 className="text-lg leading-tight font-semibold">Lista de separação</h2>
-          <p className="text-sm text-ink-soft">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          disabled={!list.products.length}
+          className="flex min-w-[220px] flex-1 items-center gap-3 text-left"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ok/15 text-ok" aria-hidden>
+            <ClipboardList className="size-5" />
+          </span>
+          <span className="min-w-0">
+          <span className="flex items-center gap-1.5 text-lg leading-tight font-semibold">
+            Lista de separação
+            {list.products.length > 0 && (
+              <ChevronRight className={cx("size-4 text-ink-faint transition-transform", open && "rotate-90")} aria-hidden />
+            )}
+          </span>
+          <span className="block text-sm text-ink-soft">
             {list.products.length
               ? "Pegue no estoque a quantidade de cada tamanho e marque quando separar."
               : pendingOnly
                 ? "Nada a separar: todos os lotes da máquina já foram impressos."
                 : "Nenhum lote vai para a máquina com a regra atual."}
-          </p>
-        </div>
+          </span>
+          </span>
+        </button>
         <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="tablist" aria-label="Quais pedidos">
           {(
             [
@@ -790,10 +803,6 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
                 Desmarcar
               </button>
             )}
-            <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-action hover:underline">
-              <ChevronRight className={cx("size-4 transition-transform", open && "rotate-90")} aria-hidden />
-              {open ? "Esconder" : "Ver lista"}
-            </button>
           </div>
         </div>
       )}
