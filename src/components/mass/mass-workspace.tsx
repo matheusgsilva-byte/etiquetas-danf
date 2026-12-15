@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, Trash2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
@@ -284,11 +284,19 @@ function ProductRow({
 
       {open && (
         <ul className="border-t border-line bg-paper/40">
-          {group.lots.map((lot) => {
+          {group.lots.map((lot, i) => {
             const f = lot.first;
+            const parts = variationParts(f.variation ? fixBrokenWords(f.variation) : null);
+            const prevKit = i > 0 ? variationParts(group.lots[i - 1].first.variation).kit : undefined;
+            const kitHeader = parts.kit != null && parts.kit !== prevKit;
             return (
+              <Fragment key={lot.key}>
+              {kitHeader && (
+                <li className="border-b border-line bg-paper/60 py-1.5 pl-11 text-xs font-medium text-ink-soft">
+                  Kit com {plural(parts.kit!, "unidade", "unidades")}
+                </li>
+              )}
               <li
-                key={lot.key}
                 className={cx(
                   "flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line py-2.5 pr-4 pl-11 last:border-0 sm:flex-nowrap",
                   selected.has(lot.key) && "bg-action-soft/60",
@@ -300,15 +308,25 @@ function ProductRow({
                   disabled={disabled}
                   label={`Selecionar ${f.variation ?? "variação"}`}
                 />
-                <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-action">
-                    {f.variation ? fixBrokenWords(f.variation) : "Sem variação"}
+                <span
+                  className={cx(
+                    "grid h-10 min-w-12 shrink-0 place-items-center rounded-lg px-2 text-lg font-bold",
+                    parts.size ? "bg-action-soft text-action" : "bg-line/60 text-ink-faint",
+                  )}
+                  title={f.variation ?? undefined}
+                >
+                  {parts.size ?? "—"}
+                </span>
+                <div className="min-w-0 flex-1 basis-[calc(100%-7rem)] sm:basis-auto">
+                  <p className="flex flex-wrap items-center gap-2 text-[15px] font-medium">
+                    {parts.age ?? (parts.size ? parts.rest || `Tamanho ${parts.size}` : f.variation ? fixBrokenWords(f.variation) : "Sem variação")}
                     {f.quantity != null && f.quantity > 1 && (
                       // Pedido com 2+ do mesmo item: embala junto, por isso é um lote à parte.
                       <Badge tone="warn">{f.quantity} em cada pedido</Badge>
                     )}
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
+                    {parts.age && parts.rest && <span>{parts.rest}</span>}
                     {f.sku && <span className="break-all">SKU {f.sku}</span>}
                     {lot.stores.length > 0 && <span>{lot.stores.join(", ")}</span>}
                     {lot.hasLabel && lot.hasDoc && <span className="text-ok">Etiqueta + DANFE</span>}
@@ -342,6 +360,7 @@ function ProductRow({
                   )}
                 </div>
               </li>
+              </Fragment>
             );
           })}
         </ul>
@@ -881,6 +900,20 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [separators, setSeparators] = useState(true);
   const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("DESCRIPTION");
   const [editMachine, setEditMachine] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  // Lista da máquina aberta ou recolhida (lembrado neste computador).
+  const [listOpen, setListOpenState] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("lh-mass-list-open") === "0") setListOpenState(false);
+    } catch {}
+  }, []);
+  const setListOpen = (v: boolean) => {
+    setListOpenState(v);
+    try {
+      localStorage.setItem("lh-mass-list-open", v ? "1" : "0");
+    } catch {}
+  };
   const [docChoice, setDocChoice] = useState<DocFilter>("LABEL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1051,6 +1084,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const storeOptions = optionsOf(productLots, (l) => l.stores);
   const qtyOptions = optionsOf(productLots, (l) => [l.first.quantity != null ? String(l.first.quantity) : null]);
   const filtersOn = !!(fProduct || fVariation || fStore || fQty || query.trim());
+  const activeFilters = [fProduct, fVariation, fStore, fQty].filter(Boolean).length;
   const clearFilters = () => {
     setFProduct("");
     setFVariation("");
@@ -1459,15 +1493,23 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             <section className="min-w-0 space-y-4" aria-label="Lotes">
               {/* Lista da máquina: título, busca, filtros e seleção num painel só */}
               <div className="glass @container rounded-2xl border border-line">
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
-                  <div>
-                    <h2 className="text-lg font-semibold leading-tight">Lotes da máquina</h2>
-                    <p className="text-sm text-ink-soft tabular-nums">
-                      {plural(groups.length, "produto", "produtos")} · {plural(visibleLotKeys.length, "variação", "variações")} ·{" "}
-                      {plural(groups.reduce((a, g) => a + g.orders, 0), "pedido", "pedidos")}
-                    </p>
-                  </div>
-                  <div className="inline-flex rounded-lg border border-line bg-raised p-0.5 text-sm" role="tablist" aria-label="Situação">
+                <div className={cx("flex flex-wrap items-center justify-between gap-3 px-5 pt-4", !listOpen && "pb-4")}>
+                  <button type="button" onClick={() => setListOpen(!listOpen)} className="flex min-w-0 items-center gap-3 text-left" aria-expanded={listOpen}>
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-action-soft text-action" aria-hidden>
+                      <PackageOpen className="size-5" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-lg leading-tight font-semibold">
+                        Lotes da máquina
+                        <ChevronRight className={cx("size-4 text-ink-faint transition-transform", listOpen && "rotate-90")} aria-hidden />
+                      </span>
+                      <span className="block text-sm text-ink-soft tabular-nums">
+                        {`${plural(groups.length, "produto", "produtos")} · ${plural(visibleLotKeys.length, "tamanho", "tamanhos")} · ${plural(groups.reduce((a, g) => a + g.orders, 0), "pedido", "pedidos")}`}
+                        {!listOpen && " · clique para abrir"}
+                      </span>
+                    </span>
+                  </button>
+                  <div className={cx("rounded-lg border border-line bg-raised p-0.5 text-sm", listOpen ? "inline-flex" : "hidden")} role="tablist" aria-label="Situação">
                     {(
                       [
                         ["TODO", "A imprimir"],
@@ -1489,6 +1531,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   </div>
                 </div>
 
+                {listOpen && (
+                <>
                 <div className="space-y-2 px-5 py-4">
                   <div className="flex flex-wrap gap-2">
                     <label className="relative min-w-[220px] flex-1">
@@ -1501,15 +1545,30 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                         className="h-10 w-full rounded-lg border border-line-strong bg-raised pr-3 pl-9 text-[15px] placeholder:text-ink-faint focus:border-action focus:outline-none"
                       />
                     </label>
-                    <div className="w-full shrink-0 @lg:w-56">
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters(!showFilters)}
+                      aria-expanded={showFilters}
+                      className={cx(
+                        buttonClass("secondary", "md"),
+                        "h-10",
+                        (showFilters || activeFilters > 0) && "border-action text-action",
+                      )}
+                    >
+                      <SlidersHorizontal className="size-4" aria-hidden />
+                      Filtros{activeFilters > 0 ? ` (${activeFilters})` : ""}
+                    </button>
+                  </div>
+                  {showFilters && (
+                    <div className="w-full @lg:w-56">
                       <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} className="h-10 text-sm" aria-label="Ordenar por">
                         <option value="SIZE">Ordenar: mais pedidos</option>
                         <option value="PRODUCT">Ordenar: produto A–Z</option>
                         <option value="SKU">Ordenar: SKU A–Z</option>
                       </Select>
                     </div>
-                  </div>
-                  {productLots.length > 0 && (
+                  )}
+                  {showFilters && productLots.length > 0 && (
                     <div className="grid grid-cols-1 gap-2 @md:grid-cols-2 @5xl:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
                       <Select
                         value={fProduct}
@@ -1615,9 +1674,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     )}
                   </span>
                 </div>
+                </>
+                )}
               </div>
 
-              {labels.length === 0 ? (
+              {!listOpen ? null : labels.length === 0 ? (
                 <div className="glass rounded-xl border border-line">
                   <EmptyState icon={<PackageOpen className="size-8" />} title={analyzing || uploading ? "Lendo as etiquetas…" : "Nenhuma etiqueta ainda"}>
                     {analyzing || uploading
