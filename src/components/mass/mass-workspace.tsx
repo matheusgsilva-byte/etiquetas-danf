@@ -1059,7 +1059,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const machineMissing = missingFor(machineLots);
   const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
-  const machinePending = machineLots.filter((l) => l.printedOrders < l.orders);
   const machinePendingOrders = machineLots.reduce((a, l) => a + l.orders - l.printedOrders, 0);
   const machinePrinted = machineLots.filter((l) => l.printedOrders > 0);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
@@ -1266,12 +1265,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                       Desmarcar impressos
                     </Button>
                   )}
-                  <Button
-                    onClick={() => print(machinePending.map((l) => l.key), { pendingOnly: true })}
-                    disabled={!machinePending.length || !!locked || analyzing}
-                  >
-                    <Printer className="size-4" aria-hidden /> Imprimir lotes ({machinePending.length})
-                  </Button>
                 </>
               }
             />
