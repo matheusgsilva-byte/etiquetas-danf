@@ -784,7 +784,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [sortBy, setSortBy] = useState<SortBy>("SIZE");
   const [show, setShow] = useState<Show>("TODO");
   const [separators, setSeparators] = useState(true);
-  const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("SKU");
+  const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("DESCRIPTION");
   const [editMachine, setEditMachine] = useState(false);
   const [docChoice, setDocChoice] = useState<DocFilter>("LABEL");
   const [printingKeys, setPrintingKeys] = useState<string[] | null>(null);
@@ -1286,8 +1286,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     className="h-9 w-44 text-sm"
                     disabled={!!locked}
                   >
-                    <option value="SKU">SKU</option>
                     <option value="DESCRIPTION">Descrição</option>
+                    <option value="SKU">SKU</option>
                     <option value="UPLOAD">Ordem de envio</option>
                   </Select>
                 </label>
