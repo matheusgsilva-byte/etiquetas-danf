@@ -926,7 +926,19 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [fQty, setFQty] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("SIZE");
   const [show, setShow] = useState<Show>("TODO");
-  const [separators, setSeparators] = useState(true);
+  // Folha de início de lote no PDF: desligada por padrão (as informações aparecem na tela de impressão).
+  const [separators, setSeparatorsState] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("lh-mass-separators") === "1") setSeparatorsState(true);
+    } catch {}
+  }, []);
+  const setSeparators = (v: boolean) => {
+    setSeparatorsState(v);
+    try {
+      localStorage.setItem("lh-mass-separators", v ? "1" : "0");
+    } catch {}
+  };
   const [restSort, setRestSort] = useState<"SKU" | "DESCRIPTION" | "UPLOAD">("DESCRIPTION");
   const [editMachine, setEditMachine] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -1804,8 +1816,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   <Toggle
                     checked={separators}
                     onChange={setSeparators}
-                    label="Folha de início de lote"
-                    description="Uma etiqueta com o produto, o tamanho e o total antes de cada lote."
+                    label="Imprimir folha de início de lote"
+                    description="Desligado: o início do lote (produto, tamanho e total) aparece só na tela de impressão, sem gastar etiqueta."
                   />
                   {!showFiles && files.length > 0 && (
                     <button type="button" className="text-sm text-action hover:underline" onClick={() => setShowFiles(true)}>

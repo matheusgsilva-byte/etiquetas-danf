@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import { api } from "@/lib/client/api";
 import type { JobDto } from "@/lib/serializers";
+import { LotInfoPanel } from "./lot-info-panel";
 import { LogoMark } from "./logo";
 import { Alert, Button, buttonClass, ProgressBar, Spinner } from "./ui";
 
@@ -72,11 +73,13 @@ export function PrintPage({ jobId }: { jobId: string | null }) {
             </Button>
           </div>
         </header>
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <LotInfoPanel job={job} />
         <iframe
           ref={frame}
           src={`/api/jobs/${jobId}/download?inline=1`}
           title="PDF para impressão"
-          className="w-full flex-1 border-0 bg-white"
+          className="min-h-0 w-full flex-1 border-0 bg-white"
           onLoad={() => {
             if (printed.current) return;
             printed.current = true;
@@ -84,6 +87,7 @@ export function PrintPage({ jobId }: { jobId: string | null }) {
             setTimeout(printNow, 600);
           }}
         />
+        </div>
       </div>
     );
   }
