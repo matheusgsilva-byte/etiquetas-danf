@@ -1285,7 +1285,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const pendingDup = labels.filter((l) => l.duplicateType && l.duplicateDecision === "PENDING");
   const totalOrders = countOrders(labels.filter((l) => !l.excluded));
   const realLots = lots.filter((l) => !l.mixed);
-  const mixedCount = lots.find((l) => l.mixed)?.orders ?? 0;
   const printedOrders = lots.reduce((a, l) => a + l.printedOrders, 0);
 
   const toggleSelect = (key: string, v: boolean) =>
@@ -1463,7 +1462,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               subtitle="Só DANFE/declaração de todo o restante, num PDF só"
               pending={restPendingOrders}
               total={restOrders}
-              detail={`${plural(restPendingPages, "página", "páginas")} · ${formatNumber(mixedCount)} com itens diferentes`}
+              detail={plural(restPendingPages, "página", "páginas")}
               warning={<MissingNote items={restMissing} docFilter="DOC" fixed />}
               controls={
                 <label className="flex items-center gap-2 text-sm text-ink-soft">
