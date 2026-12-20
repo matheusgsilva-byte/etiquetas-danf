@@ -169,6 +169,7 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
       <style>{`
         @page { size: 150mm 100mm; margin: 4mm; }
         html, body { background: #fff !important; margin: 0; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .sheet { break-before: page; background: #fff; box-shadow: 0 0 0 1px #ccc; padding: 4mm; }
         .sheet:first-child { break-before: auto; }
         @media print { .sheet { box-shadow: none; padding: 0; } }
@@ -190,10 +191,11 @@ function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof
                       Produto {i + 1} de {list.products.length}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-3 bg-black px-[2mm] py-[1mm] text-white">
-                    <span className="text-[11pt] leading-tight font-bold">{p.title}</span>
+                  {/* Sem fundo preto: impressora térmica e o Chrome não imprimem fundos. */}
+                  <div className="flex items-center justify-between gap-3 border-y-[0.9mm] border-black py-[1mm]">
+                    <span className="text-[12pt] leading-tight font-bold">{p.title}</span>
                     <span className="shrink-0 text-right leading-none">
-                      <span className="block text-[17pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
+                      <span className="block text-[18pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
                       <span className="text-[8pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
                     </span>
                   </div>

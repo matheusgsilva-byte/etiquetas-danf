@@ -220,3 +220,12 @@ describe("ordem das variações por tamanho", () =>
       ["SORTIDO,P, 1 UNIDADE", "SORTIDO,M, 1 UNIDADE", "SORTIDO,G, 1 UNIDADE", "SORTIDO,GG, 1 UNIDADE", "Sortido, M - 4 a 6 Anos, 5 UNIDADES", "Sortido, G (6 a 8 anos), 5 UNIDADES", "Sortido, GG - 8 a 10 Anos, 5 UNIDADES"],
     );
   }));
+
+describe("kit escrito como 'KIT 3 Calcinhas'", () =>
+  it("agrupa por kit e ordena P, M, G, GG dentro de cada kit", () => {
+    const v = ["KIT 9 Calcinhas,P", "KIT 3 Calcinhas,M", "KIT 5 Calcinhas,P", "KIT 3 Calcinhas,P", "KIT 3 Calcinhas,GG"];
+    assert.deepEqual(
+      v.map((variation) => ({ variation })).sort(compareVariations).map((x) => x.variation),
+      ["KIT 3 Calcinhas,P", "KIT 3 Calcinhas,M", "KIT 3 Calcinhas,GG", "KIT 5 Calcinhas,P", "KIT 9 Calcinhas,P"],
+    );
+  }));

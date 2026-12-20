@@ -9,6 +9,26 @@ const LETTER_SIZES = [
 ];
 const LETTER_RANK = new Map(LETTER_SIZES.map((s, i) => [s, i]));
 
+/** Peças que aparecem como "3 Calcinhas", "5 Cuecas"… nas variações. */
+const ITEM_WORDS =
+  "UNIDADES?|UNID\\.?|UN|PARES?|PCS?|PE[ÇC]AS?|CALCINHAS?|CUECAS?|MEIAS?|SUTI[ÃA]S?|TOPS?|BERMUDAS?|SHORTS?|CAMISETAS?|BODIES|BODYS?|CAMISAS?|BLUSAS?|REGATAS?|PIJAMAS?|SHORTINHOS?";
+
+/** Acha o kit na variação: "3 UNIDADES", "KIT 3", "Kit com 5", "3 Calcinhas". */
+function matchKit(text: string): { kit: number; text: string; keep: string } | null {
+  const unit = text.match(new RegExp(`(\\d+)\\s*(?:${ITEM_WORDS})\\b`, "i"));
+  const kitWord = text.match(/\bkit\s*(?:com|de)?\s*(\d+)/i);
+  if (kitWord) {
+    // "KIT 3 Calcinhas": tira "KIT 3" e deixa a palavra da peça.
+    return { kit: Number(kitWord[1]), text: kitWord[0], keep: " " };
+  }
+  if (unit) {
+    const word = unit[0].replace(/^\d+\s*/, "");
+    const isUnit = /^(unid|un\b|unidade|pares?|pcs?|pe[çc]a)/i.test(word);
+    return { kit: Number(unit[1]), text: unit[0], keep: isUnit ? " " : ` ${word} ` };
+  }
+  return null;
+}
+
 const fold = (s: string) =>
   s
     .normalize("NFD")
@@ -25,9 +45,9 @@ export interface SizeKey {
 
 export function sizeKey(variation: string | null | undefined): SizeKey {
   const v = fold(variation ?? "");
-  const kitMatch = v.match(/(\d+)\s*(?:UNIDADES?|UNID\.?|UN\b|PARES?|PCS?|PECAS?)/);
-  const kit = kitMatch ? Number(kitMatch[1]) : null;
-  const rest = kitMatch ? v.replace(kitMatch[0], " ") : v;
+  const kitMatch = matchKit(v);
+  const kit = kitMatch ? kitMatch.kit : null;
+  const rest = kitMatch ? v.replace(kitMatch.text, " ") : v;
 
   // Idade/numeração: "2 A 4 ANOS", "(6 A 8 ANOS)", "12 ANOS", "8Y", "6-7Y", "14ANOS", "38".
   const age =
@@ -81,10 +101,11 @@ export function variationParts(variation: string | null | undefined): VariationP
   const raw = (variation ?? "").trim();
   let rest = raw;
   let kit: number | null = null;
-  const kitM = rest.match(/(\d+)\s*(?:unidades?|unid\.?|pares?|pe[çc]as?)\b/i);
+  const kitM = matchKit(rest);
   if (kitM) {
-    kit = Number(kitM[1]);
-    rest = rest.replace(kitM[0], " ");
+    kit = kitM.kit;
+    // "KIT 3 Calcinhas" → kit 3, e fica "Calcinhas" para mostrar.
+    rest = rest.replace(kitM.text, kitM.keep);
   }
   let age: string | null = null;
   const range = rest.match(/(\d+)\s*(?:a|-|–|até)\s*(\d+)\s*(anos?|y|meses)?/i);
