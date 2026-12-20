@@ -37,8 +37,10 @@ export function MassList() {
               className="glass flex items-center justify-between gap-4 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60"
             >
               <span className="min-w-0">
-                <span className="block truncate font-medium">{b.name}</span>
-                <span className="text-sm text-ink-faint">{formatDateTime(b.updatedAt)}</span>
+                {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
+                <span className="block text-xs text-ink-faint">Impressão em massa</span>
+                <span className="block truncate font-medium">{b.name.replace(/^Impressão em massa\s*/i, "") || b.name}</span>
+                <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
               </span>
               <span className="text-right">
                 <span className="figure block text-2xl font-semibold">{formatNumber(b.labels)}</span>

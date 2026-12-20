@@ -365,6 +365,8 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
       .sheet { width: 150mm; height: 100mm; padding: 4mm; overflow: hidden; break-after: page; background: #fff; box-shadow: 0 0 0 1px #ccc; }
       .sheet:last-child { break-after: auto; }
       @media print { .sheet { box-shadow: none; } }
+      /* Celular: só para ver na tela, a etiqueta encolhe para caber. */
+      @media screen and (max-width: 620px) { .sheets { zoom: 0.66; } }
     `}</style>
   );
 
@@ -408,7 +410,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
   }
 
   return (
-    <div className="mx-auto w-[150mm] space-y-4 py-4 text-black print:space-y-0 print:py-0" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+    <div className="sheets mx-auto w-[150mm] space-y-4 py-4 text-black print:space-y-0 print:py-0" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
       {style}
       {sheets.map((sh, n) => (
         <section key={`${sh.product.title}-${sh.part}`} className="sheet flex flex-col">

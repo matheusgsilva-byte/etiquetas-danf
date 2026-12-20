@@ -1423,7 +1423,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               tone="action"
               icon={<PackageOpen className="size-5" />}
               title="Máquina de embalar"
-              subtitle="Pedidos iguais, lote por lote, com folha de início"
+              subtitle="Pedidos iguais, impressos tamanho por tamanho"
               pending={machinePendingOrders}
               total={machineOrders}
               detail={
