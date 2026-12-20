@@ -226,7 +226,7 @@ function RowLine({ r }: { r: PickRowT }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
-        <span className="block text-[7.5pt] leading-[1.15] break-all">{r.sku ?? ""}</span>
+        <span className="block text-[7pt] leading-[1.15] [overflow-wrap:anywhere]">{r.sku ?? ""}</span>
       </span>
       <span className="w-[19mm] shrink-0 text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</span>
       <span className="w-[18mm] shrink-0 text-right leading-none">
@@ -292,59 +292,64 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
     if (!root) return;
     const h = (sel: string) => (root.querySelector(sel) as HTMLElement | null)?.getBoundingClientRect().height ?? 0;
     const pageH = (100 - 8) * MM; // etiqueta menos o respiro de 4 mm em cima e embaixo
-    const fixed = h("[data-m='meta']") + h("[data-m='status']") + h("[data-m='foot']") + 6;
+    const base = h("[data-m='meta']") + h("[data-m='foot']") + 2;
+    const contStatus = h("[data-m='status']"); // "CONTINUA NA PRÓXIMA ETIQUETA" (borda dupla, maior)
+    const endStatus = h("[data-m='status-end']"); // "LISTA COMPLETA" / "FIM DO PRODUTO"
     const kitH = h("[data-m='kit']");
     const out: Sheet[] = [];
     list.products.forEach((p, pi) => {
-      const avail = pageH - fixed - h(`[data-m='head-${pi}']`);
-      const sumH = h(`[data-m='sum-${pi}']`);
-      const lineH = (line: Line) => (line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`));
+      const headH = h(`[data-m='head-${pi}']`);
+      const availCont = pageH - base - headH - contStatus; // etiqueta que continua
+      const availEnd = pageH - base - headH - endStatus - h(`[data-m='sum-${pi}']`); // última, com a soma
       const lines = linesOf(p);
+      const lineH = (line: Line) => (line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`));
+      const total = lines.reduce((a, l) => a + lineH(l), 0);
       const parts: { lines: Line[]; continuedKit: number | null }[] = [];
-      let cur: Line[] = [];
-      let used = 0;
-      let kit: number | null = null;
-      let continuedKit: number | null = null;
-      lines.forEach((line, li) => {
-        const lh = line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`);
-        // Cabeçalho de kit não fica sozinho no fim da etiqueta: vai junto com a próxima linha.
-        const need = line.kind === "kit" && lines[li + 1] ? lh + h(`[data-m='row-${lines[li + 1].key}']`) : lh;
-        if (cur.length && used + need > avail) {
-          parts.push({ lines: cur, continuedKit });
-          cur = [];
-          used = 0;
-          continuedKit = line.kind === "row" ? kit : null;
-          if (continuedKit != null) used += kitH;
+      if (total <= availEnd) {
+        parts.push({ lines, continuedKit: null });
+      } else {
+        // Divide: enche cada etiqueta e deixa na última espaço para a soma.
+        let cur: Line[] = [];
+        let used = 0;
+        let kit: number | null = null;
+        let continuedKit: number | null = null;
+        lines.forEach((line, li) => {
+          const lh = lineH(line);
+          const rest = lines.slice(li).reduce((a, l) => a + lineH(l), 0);
+          // O que falta cabe todo aqui como última etiqueta? Então não quebra.
+          if (used + rest <= availEnd) {
+            if (line.kind === "kit") kit = line.kit;
+            cur.push(line);
+            used += lh;
+            return;
+          }
+          // Cabeçalho de kit não fica sozinho no fim: vai junto com a próxima linha.
+          const need = line.kind === "kit" && lines[li + 1] ? lh + lineH(lines[li + 1]) : lh;
+          if (cur.length && used + need > availCont) {
+            parts.push({ lines: cur, continuedKit });
+            cur = [];
+            used = 0;
+            continuedKit = line.kind === "row" ? kit : null;
+            if (continuedKit != null) used += kitH;
+          }
+          if (line.kind === "kit") kit = line.kit;
+          cur.push(line);
+          used += lh;
+        });
+        if (cur.length) parts.push({ lines: cur, continuedKit });
+        // Garantia: a última etiqueta precisa caber com a soma; senão, o fim vai para uma nova.
+        const heightOf = (pt: { lines: Line[]; continuedKit: number | null }) =>
+          pt.lines.reduce((a, l) => a + lineH(l), pt.continuedKit != null ? kitH : 0);
+        const last = parts[parts.length - 1];
+        if (heightOf(last) > availEnd && last.lines.length > 1) {
+          // Passa a última linha (e o "Kit com…" dela, se ficar sozinho) para uma etiqueta final.
+          const moved: Line[] = [last.lines.pop()!];
+          if (last.lines.length > 1 && last.lines[last.lines.length - 1].kind === "kit") moved.unshift(last.lines.pop()!);
+          let k: number | null = last.continuedKit;
+          for (const l of last.lines) if (l.kind === "kit") k = l.kit;
+          parts.push({ lines: moved, continuedKit: moved[0].kind === "row" ? k : null });
         }
-        if (line.kind === "kit") kit = line.kit;
-        cur.push(line);
-        used += lh;
-      });
-      // A soma por tamanho vai embaixo, só na última etiqueta do produto: se não couber,
-      // as últimas linhas passam para uma etiqueta nova junto com a soma.
-      if (cur.length && used + sumH > avail) {
-        const moved: Line[] = [];
-        let movedH = 0;
-        while (cur.length > 1 && used + sumH > avail) {
-          const l = cur.pop()!;
-          moved.unshift(l);
-          used -= lineH(l);
-          movedH += lineH(l);
-        }
-        // Não deixa um "Kit com…" sozinho no fim: vai junto para a próxima.
-        if (cur.length > 1 && cur[cur.length - 1].kind === "kit") {
-          const l = cur.pop()!;
-          moved.unshift(l);
-          movedH += lineH(l);
-        }
-        parts.push({ lines: cur, continuedKit });
-        let kitAt: number | null = null;
-        for (const l of cur) if (l.kind === "kit") kitAt = l.kit;
-        cur = moved;
-        continuedKit = moved[0]?.kind === "row" ? (kitAt ?? continuedKit) : null;
-        used = movedH;
       }
-      if (cur.length) parts.push({ lines: cur, continuedKit });
       parts.forEach((pt, k) =>
         out.push({ product: p, productIndex: pi, part: k + 1, parts: parts.length, lines: pt.lines, continuedKit: pt.continuedKit }),
       );
@@ -371,8 +376,11 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
         <div data-m="meta" className="pb-[0.6mm] text-[7.5pt]">
           Lista de separação
         </div>
-        <div data-m="status" className="mt-[1.5mm]">
+        <div data-m="status" className="pt-[1.5mm]">
           <StatusBox part={1} parts={2} />
+        </div>
+        <div data-m="status-end" className="pt-[1.5mm]">
+          <StatusBox part={1} parts={1} />
         </div>
         <div data-m="foot" className="pt-[1mm] text-[7pt]">
           LabelHub
