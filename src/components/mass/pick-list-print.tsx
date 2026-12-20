@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { buildPickList } from "@/lib/picking";
@@ -157,97 +157,226 @@ function PickLabels({ name, list }: { name: string; list: ReturnType<typeof buil
   );
 }
 
+type PickList = ReturnType<typeof buildPickList>;
+type PickProductT = PickList["products"][number];
+type PickRowT = PickProductT["rows"][number];
+type Line = { kind: "kit"; kit: number; key: string } | { kind: "row"; row: PickRowT; key: string };
+
+/** Linhas de um produto na ordem de impressão: cabeçalho de kit e, embaixo, os tamanhos. */
+function linesOf(p: PickProductT): Line[] {
+  const out: Line[] = [];
+  let kit: number | null | undefined;
+  for (const r of p.rows) {
+    const v = variationParts(r.variation);
+    if (v.kit !== kit) {
+      kit = v.kit;
+      if (kit != null) out.push({ kind: "kit", kit, key: `${r.key}-kit` });
+    }
+    out.push({ kind: "row", row: r, key: r.key });
+  }
+  return out;
+}
+
+interface Sheet {
+  product: PickProductT;
+  productIndex: number;
+  part: number;
+  parts: number;
+  lines: Line[];
+  /** Kit que continua de uma etiqueta anterior (repetido no topo). */
+  continuedKit: number | null;
+}
+
+const MM = 96 / 25.4;
+
+function SheetHeader({ p, i, total, cont }: { p: PickProductT; i: number; total: number; cont: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-y-[0.9mm] border-black py-[1mm]">
+      <span className="text-[12pt] leading-tight font-bold">
+        {cont && <span className="mr-[1.5mm] inline-block border-[0.4mm] border-black px-[1mm] text-[8pt] align-middle">CONTINUAÇÃO</span>}
+        {p.title}
+      </span>
+      <span className="shrink-0 text-right leading-none">
+        <span className="block text-[18pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
+        <span className="text-[8pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
+      </span>
+      <span className="sr-only">
+        Produto {i + 1} de {total}
+      </span>
+    </div>
+  );
+}
+
+function KitLine({ kit, cont }: { kit: number; cont?: boolean }) {
+  return (
+    <div className="border-b-[0.3mm] border-black pt-[1.2mm] pb-[0.3mm] text-[10pt] font-bold">
+      Kit com {plural(kit, "unidade", "unidades")}
+      {cont && <span className="font-normal"> (continuação)</span>}
+    </div>
+  );
+}
+
+function RowLine({ r }: { r: PickRowT }) {
+  const v = variationParts(r.variation);
+  return (
+    <div className="flex items-center gap-[2mm] border-b-[0.2mm] border-neutral-400 py-[0.35mm]">
+      <span className="block size-[4.5mm] shrink-0 border-[0.35mm] border-black" aria-hidden />
+      <span className="block min-w-[12mm] shrink-0 border-[0.4mm] border-black px-[1mm] text-center text-[12pt] leading-[1.25] font-bold">
+        {v.size ?? "—"}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
+        <span className="block text-[7.5pt] leading-[1.15] break-all">{r.sku ?? ""}</span>
+      </span>
+      <span className="w-[19mm] shrink-0 text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</span>
+      <span className="w-[16mm] shrink-0 text-right text-[17pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</span>
+    </div>
+  );
+}
+
+/** Aviso no pé da etiqueta: lista completa, continua ou fim do produto. */
+function StatusBox({ part, parts }: { part: number; parts: number }) {
+  const text =
+    parts === 1
+      ? "✓ LISTA COMPLETA NESTA ETIQUETA"
+      : part < parts
+        ? `CONTINUA NA PRÓXIMA ETIQUETA →  (${part} de ${parts})`
+        : `✓ FIM DO PRODUTO  (${part} de ${parts})`;
+  return (
+    <div
+      className={
+        part < parts
+          ? "border-[0.8mm] border-double border-black px-[2mm] py-[0.8mm] text-center text-[10.5pt] font-bold"
+          : "border-[0.4mm] border-black px-[2mm] py-[0.6mm] text-center text-[9pt] font-bold"
+      }
+    >
+      {text}
+    </div>
+  );
+}
+
 /**
- * Lista deitada (15 × 10), um produto por etiqueta: faixa com o produto e o total,
- * dividido por kit, tamanho em destaque, SKU pequeno e o número para separar.
- * Produto com muitos tamanhos continua na etiqueta seguinte, repetindo o cabeçalho.
+ * Lista deitada (15 × 10), um produto por etiqueta. O sistema mede o que cabe em cada
+ * etiqueta e, quando o produto não cabe numa só, divide e avisa: "Etiqueta 1 de 2",
+ * "CONTINUA NA PRÓXIMA ETIQUETA", "CONTINUAÇÃO" e "FIM DO PRODUTO".
  */
-function PickSheets({ name, list, all }: { name: string; list: ReturnType<typeof buildPickList>; all: boolean }) {
+function PickSheets({ name, list, all }: { name: string; list: PickList; all: boolean }) {
   const when = formatDateTime(new Date().toISOString());
+  const measure = useRef<HTMLDivElement>(null);
+  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+
+  useLayoutEffect(() => {
+    const root = measure.current;
+    if (!root) return;
+    const h = (sel: string) => (root.querySelector(sel) as HTMLElement | null)?.getBoundingClientRect().height ?? 0;
+    const pageH = (100 - 8) * MM; // etiqueta menos o respiro de 4 mm em cima e embaixo
+    const fixed = h("[data-m='meta']") + h("[data-m='status']") + h("[data-m='foot']") + 6;
+    const kitH = h("[data-m='kit']");
+    const out: Sheet[] = [];
+    list.products.forEach((p, pi) => {
+      const avail = pageH - fixed - h(`[data-m='head-${pi}']`);
+      const lines = linesOf(p);
+      const parts: { lines: Line[]; continuedKit: number | null }[] = [];
+      let cur: Line[] = [];
+      let used = 0;
+      let kit: number | null = null;
+      let continuedKit: number | null = null;
+      lines.forEach((line, li) => {
+        const lh = line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`);
+        // Cabeçalho de kit não fica sozinho no fim da etiqueta: vai junto com a próxima linha.
+        const need = line.kind === "kit" && lines[li + 1] ? lh + h(`[data-m='row-${lines[li + 1].key}']`) : lh;
+        if (cur.length && used + need > avail) {
+          parts.push({ lines: cur, continuedKit });
+          cur = [];
+          used = 0;
+          continuedKit = line.kind === "row" ? kit : null;
+          if (continuedKit != null) used += kitH;
+        }
+        if (line.kind === "kit") kit = line.kit;
+        cur.push(line);
+        used += lh;
+      });
+      if (cur.length) parts.push({ lines: cur, continuedKit });
+      parts.forEach((pt, k) =>
+        out.push({ product: p, productIndex: pi, part: k + 1, parts: parts.length, lines: pt.lines, continuedKit: pt.continuedKit }),
+      );
+    });
+    setSheets(out);
+  }, [list]);
+
+  const style = (
+    <style>{`
+      @page { size: 150mm 100mm; margin: 0; }
+      html, body { background: #fff !important; margin: 0; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sheet { width: 150mm; height: 100mm; padding: 4mm; overflow: hidden; break-after: page; background: #fff; box-shadow: 0 0 0 1px #ccc; }
+      .sheet:last-child { break-after: auto; }
+      @media print { .sheet { box-shadow: none; } }
+    `}</style>
+  );
+
+  if (!sheets) {
+    // Primeiro mede (fora da tela) a altura de cada parte; depois monta as etiquetas.
+    return (
+      <div ref={measure} className="absolute top-0 left-[-9999px] w-[150mm] p-[4mm] text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+        {style}
+        <div data-m="meta" className="pb-[0.6mm] text-[7.5pt]">
+          Lista de separação
+        </div>
+        <div data-m="status" className="mt-[1.5mm]">
+          <StatusBox part={1} parts={2} />
+        </div>
+        <div data-m="foot" className="pt-[1mm] text-[7pt]">
+          LabelHub
+        </div>
+        <div data-m="kit">
+          <KitLine kit={3} cont />
+        </div>
+        {list.products.map((p, pi) => (
+          <div key={p.title}>
+            <div data-m={`head-${pi}`}>
+              <SheetHeader p={p} i={pi} total={list.products.length} cont />
+            </div>
+            {p.rows.map((r) => (
+              <div key={r.key} data-m={`row-${r.key}`}>
+                <RowLine r={r} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-[150mm] space-y-4 py-4 text-black print:space-y-0 print:py-0" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
-      <style>{`
-        @page { size: 150mm 100mm; margin: 4mm; }
-        html, body { background: #fff !important; margin: 0; }
-        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .sheet { break-before: page; background: #fff; box-shadow: 0 0 0 1px #ccc; padding: 4mm; }
-        .sheet:first-child { break-before: auto; }
-        @media print { .sheet { box-shadow: none; padding: 0; } }
-        .sheet thead { display: table-header-group; }
-        .sheet tr { break-inside: avoid; }
-      `}</style>
-      {list.products.map((p, i) => {
-        let kit: number | null | undefined;
-        return (
-          <table key={p.title} className="sheet w-full border-collapse">
-            <thead>
-              <tr>
-                <th colSpan={5} className="p-0 text-left font-normal">
-                  <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
-                    <span>
-                      Lista de separação · {name} · {all ? "todos os pedidos" : "a imprimir"}
-                    </span>
-                    <span className="shrink-0">
-                      Produto {i + 1} de {list.products.length}
-                    </span>
-                  </div>
-                  {/* Sem fundo preto: impressora térmica e o Chrome não imprimem fundos. */}
-                  <div className="flex items-center justify-between gap-3 border-y-[0.9mm] border-black py-[1mm]">
-                    <span className="text-[12pt] leading-tight font-bold">{p.title}</span>
-                    <span className="shrink-0 text-right leading-none">
-                      <span className="block text-[18pt] font-bold tabular-nums">{formatNumber(p.units)}</span>
-                      <span className="text-[8pt]">unidades · {plural(p.orders, "pedido", "pedidos")}</span>
-                    </span>
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {p.rows.flatMap((r) => {
-                const v = variationParts(r.variation);
-                const out = [];
-                if (v.kit !== kit) {
-                  kit = v.kit;
-                  if (kit != null)
-                    out.push(
-                      <tr key={`${r.key}-kit`}>
-                        <td colSpan={5} className="border-b-[0.3mm] border-black pt-[1.2mm] pb-[0.3mm] text-[10pt] font-bold">
-                          Kit com {plural(kit, "unidade", "unidades")}
-                        </td>
-                      </tr>,
-                    );
-                }
-                out.push(
-                  <tr key={r.key} className="border-b-[0.2mm] border-neutral-400">
-                    <td className="w-[7mm] py-[0.35mm]">
-                      <span className="block size-[4.5mm] border-[0.35mm] border-black" aria-hidden />
-                    </td>
-                    <td className="w-[15mm] py-[0.35mm]">
-                      <span className="block min-w-[12mm] border-[0.4mm] border-black px-[1mm] text-center text-[12pt] leading-[1.25] font-bold">
-                        {v.size ?? "—"}
-                      </span>
-                    </td>
-                    <td className="py-[0.35mm] pl-[2mm]">
-                      <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
-                      <span className="block text-[7.5pt] leading-[1.15] break-all">{r.sku ?? ""}</span>
-                    </td>
-                    <td className="w-[19mm] py-[0.35mm] text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</td>
-                    <td className="w-[16mm] py-[0.35mm] text-right text-[17pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</td>
-                  </tr>,
-                );
-                return out;
-              })}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={5} className="pt-[1mm] text-[7pt] text-neutral-600">
-                  LabelHub · {when} · Separado por: ______________
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        );
-      })}
+      {style}
+      {sheets.map((sh, n) => (
+        <section key={`${sh.product.title}-${sh.part}`} className="sheet flex flex-col">
+          <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
+            <span className="truncate">
+              Lista de separação · {name} · {all ? "todos os pedidos" : "a imprimir"}
+            </span>
+            <span className="shrink-0 font-bold">
+              Produto {sh.productIndex + 1} de {list.products.length} · Etiqueta {sh.part} de {sh.parts}
+            </span>
+          </div>
+          <SheetHeader p={sh.product} i={sh.productIndex} total={list.products.length} cont={sh.part > 1} />
+          {sh.continuedKit != null && <KitLine kit={sh.continuedKit} cont />}
+          {sh.lines.map((l) => (l.kind === "kit" ? <KitLine key={l.key} kit={l.kit} /> : <RowLine key={l.key} r={l.row} />))}
+          <div className="mt-auto pt-[1.5mm]">
+            <StatusBox part={sh.part} parts={sh.parts} />
+            <div className="flex justify-between pt-[1mm] text-[7pt] text-neutral-600">
+              <span>
+                LabelHub · {when} · Separado por: ______________
+              </span>
+              <span className="tabular-nums">
+                {n + 1}/{sheets.length}
+              </span>
+            </div>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
