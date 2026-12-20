@@ -779,24 +779,6 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
           >
             <Printer className="size-4" aria-hidden /> Imprimir lista 10×15
           </a>
-          <a
-            href={`/separacao/${batchId}?formato=10x15${pendingOnly ? "" : "&todos=1"}`}
-            target="_blank"
-            rel="noopener"
-            title="Uma etiqueta por tamanho, com o número grande"
-            className={cx(buttonClass("ghost", "sm"), !list.products.length && "pointer-events-none opacity-50")}
-          >
-            Uma por tamanho
-          </a>
-          <a
-            href={`/separacao/${batchId}?formato=a4${pendingOnly ? "" : "&todos=1"}`}
-            target="_blank"
-            rel="noopener"
-            title="Lista completa em folha A4"
-            className={cx(buttonClass("ghost", "sm"), !list.products.length && "pointer-events-none opacity-50")}
-          >
-            Folha A4
-          </a>
         </div>
       </div>
 
