@@ -18,7 +18,7 @@ export const POST = route(async (req, { params }: IdParams) => {
   const s = await requireSession();
   const { id } = await params;
   const body = await parseBody(req, schema);
-  const batch = await db.batch.findFirst({ where: { id, orgId: s.org.id } });
+  const batch = await db.batch.findFirst({ where: { id, orgId: s.org.id, deletedAt: null } });
   if (!batch) throw new ApiError(404, "Unificação não encontrada.");
   if (batch.status === "GENERATING") throw new ApiError(409, "Este PDF já está sendo gerado.");
 

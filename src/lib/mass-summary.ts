@@ -40,7 +40,7 @@ export async function massSummary(orgId: string, startOfToday: Date, rule: Machi
   const since = new Date(Date.now() - OPEN_DAYS * 86_400_000);
   const [batches, todayJobs] = await Promise.all([
     db.batch.findMany({
-      where: { orgId, kind: "MASS", updatedAt: { gte: since }, files: { some: {} } },
+      where: { orgId, kind: "MASS", deletedAt: null, updatedAt: { gte: since }, files: { some: {} } },
       orderBy: { updatedAt: "desc" },
       take: 15,
       select: {

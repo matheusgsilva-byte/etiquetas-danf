@@ -7,15 +7,19 @@ import { serializeBatch } from "@/lib/serializers";
 /** Lotes em andamento (ainda sem PDF gerado) — para retomar uma unificação. */
 export const GET = route(async (req) => {
   const s = await requireSession();
-  const kind = new URL(req.url).searchParams.get("kind") === "MASS" ? "MASS" : "UNIFY";
+  const sp = new URL(req.url).searchParams;
+  const kind = sp.get("kind") === "MASS" ? "MASS" : "UNIFY";
+  // ?lixeira=1: as excluídas nos últimos dias, para restaurar.
+  const trash = sp.get("lixeira") === "1";
   const batches = await db.batch.findMany({
     // Impressão em massa: lista também as já impressas (um lote é impresso por partes).
-    where:
-      kind === "MASS"
-        ? { orgId: s.org.id, kind, files: { some: {} } }
-        : { orgId: s.org.id, kind, status: { in: ["DRAFT", "ANALYZING", "READY", "GENERATING", "FAILED"] }, files: { some: {} } },
-    orderBy: { updatedAt: "desc" },
-    take: 10,
+    where: trash
+      ? { orgId: s.org.id, kind, deletedAt: { not: null } }
+      : kind === "MASS"
+        ? { orgId: s.org.id, kind, deletedAt: null, files: { some: {} } }
+        : { orgId: s.org.id, kind, deletedAt: null, status: { in: ["DRAFT", "ANALYZING", "READY", "GENERATING", "FAILED"] }, files: { some: {} } },
+    orderBy: trash ? { deletedAt: "desc" } : { updatedAt: "desc" },
+    take: trash ? 50 : 10,
     include: { _count: { select: { files: true, labels: true } } },
   });
   // Impressão em massa: quantas páginas já saíram (a lista mostra o andamento real).

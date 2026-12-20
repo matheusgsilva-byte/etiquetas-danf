@@ -10,7 +10,7 @@ export default async function MassBatchPage({ params }: { params: Promise<{ id: 
   const session = await getSession();
   if (!session) redirect("/login");
   const { id } = await params;
-  const batch = await db.batch.findFirst({ where: { id, orgId: session.org.id }, select: { kind: true } });
+  const batch = await db.batch.findFirst({ where: { id, orgId: session.org.id, deletedAt: null }, select: { kind: true } });
   if (!batch) notFound();
   if (batch.kind !== "MASS") redirect(`/unificar/${id}`);
   return <MassWorkspace key={id} initialBatchId={id} />;

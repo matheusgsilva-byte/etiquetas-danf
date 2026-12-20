@@ -28,6 +28,8 @@ export const GET = route(async (req) => {
   }
   const marketplace = sp.get("marketplace");
   if (marketplace) where.batch = { labels: { some: { marketplace, excluded: false } } };
+  // Impressões na lixeira somem também do histórico (voltam se forem restauradas).
+  where.batch = { ...((where.batch as object) ?? {}), deletedAt: null };
   const q = sp.get("q")?.trim();
   if (q) {
     where.AND = [

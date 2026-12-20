@@ -1361,7 +1361,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     setDeleting(true);
     try {
       await api(`/api/batches/${batchId}`, { method: "DELETE" });
-      toast("Impressão em massa excluída.");
+      toast("Impressão movida para a lixeira. Dá para restaurar por 3 dias.");
       router.replace("/massa");
       router.refresh();
     } catch (err) {
@@ -1910,12 +1910,12 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               Cancelar
             </Button>
             <Button variant="danger" onClick={deleteBatch} loading={deleting}>
-              {deleting ? "Excluindo…" : "Excluir definitivamente"}
+              {deleting ? "Excluindo…" : "Excluir"}
             </Button>
           </>
         }
       >
-        Os PDFs enviados, as miniaturas e os PDFs gerados serão apagados. Esta ação não pode ser desfeita.
+        A impressão vai para a lixeira, embaixo da lista, e pode ser restaurada por 3 dias. Depois disso é apagada de vez, com os PDFs enviados e gerados.
       </Modal>
     </div>
   );

@@ -4,10 +4,25 @@
  */
 import { db } from "../../lib/db";
 import { keys, storage } from "../../lib/storage";
+import { TRASH_DAYS } from "../../lib/trash";
 
 export async function runMaintenance() {
   const now = new Date();
-  const stats = { outputs: 0, batches: 0, stuck: 0, sessions: 0, drafts: 0 };
+  const stats = { outputs: 0, batches: 0, stuck: 0, sessions: 0, drafts: 0, trash: 0 };
+
+  // 0) Lixeira: impressões excluídas há mais de TRASH_DAYS dias são apagadas de vez.
+  const trashCutoff = new Date(now.getTime() - TRASH_DAYS * 86_400_000);
+  const trashed = await db.batch.findMany({
+    where: { deletedAt: { lt: trashCutoff } },
+    select: { id: true, orgId: true, jobs: { where: { outputKey: { not: null } }, select: { outputKey: true } } },
+    take: 50,
+  });
+  for (const b of trashed) {
+    await storage().deletePrefix(keys.batchPrefix(b.orgId, b.id)).catch(() => undefined);
+    for (const j of b.jobs) await storage().delete(j.outputKey!).catch(() => undefined);
+    await db.batch.delete({ where: { id: b.id } }).catch(() => undefined);
+    stats.trash++;
+  }
 
   // 1) PDFs unificados vencidos.
   const expired = await db.job.findMany({

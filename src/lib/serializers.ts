@@ -100,6 +100,7 @@ export function serializeBatch(b: Batch) {
     settings: normalizeSettings(b.settings),
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
+    deletedAt: b.deletedAt,
   };
 }
 

@@ -10,7 +10,7 @@ const schema = z.object({ lotKeys: z.array(z.string()).min(1).max(5_000) });
 export const POST = route(async (req, { params }: IdParams) => {
   const s = await requireSession();
   const { id } = await params;
-  const batch = await db.batch.findFirst({ where: { id, orgId: s.org.id } });
+  const batch = await db.batch.findFirst({ where: { id, orgId: s.org.id, deletedAt: null } });
   if (!batch) throw new ApiError(404, "Impressão não encontrada.");
   if (batch.status === "GENERATING") throw new ApiError(409, "Aguarde a geração do PDF terminar.");
   const { lotKeys } = await parseBody(req, schema);

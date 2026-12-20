@@ -309,7 +309,7 @@ export function Workspace({
     setDeleting(true);
     try {
       await api(`/api/batches/${batchId}`, { method: "DELETE" });
-      toast("Unificação excluída.");
+      toast("Unificação movida para a lixeira. Dá para restaurar por 3 dias.");
       router.replace("/unificar");
       router.refresh();
     } catch (err) {
@@ -615,12 +615,12 @@ export function Workspace({
               Cancelar
             </Button>
             <Button variant="danger" onClick={deleteBatch} loading={deleting}>
-              {deleting ? "Excluindo…" : "Excluir definitivamente"}
+              {deleting ? "Excluindo…" : "Excluir"}
             </Button>
           </>
         }
       >
-        Os PDFs enviados, as miniaturas e os PDFs gerados deste lote serão apagados. Esta ação não pode ser desfeita.
+        A unificação vai para a lixeira, embaixo da lista, e pode ser restaurada por 3 dias. Depois disso é apagada de vez, com os PDFs enviados e gerados.
       </Modal>
     </div>
   );

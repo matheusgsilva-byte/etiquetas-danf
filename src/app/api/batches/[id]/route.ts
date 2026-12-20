@@ -3,14 +3,14 @@ import { ApiError, json, parseBody, requireSession, route, type IdParams } from 
 import { audit } from "@/lib/audit";
 import { recomputeDuplicates } from "@/lib/batch-service";
 import { db } from "@/lib/db";
+import { TRASH_DAYS } from "@/lib/trash";
 import { LOT_RULES_VERSION } from "@/lib/lots";
 import { machineSettings } from "@/lib/machine-settings";
 import { outputSettingsSchema, normalizeSettings } from "@/lib/output-settings";
 import { serializeBatch, serializeFile, serializeJob, serializeLabel } from "@/lib/serializers";
-import { keys, storage } from "@/lib/storage";
 
 async function loadBatch(orgId: string, id: string) {
-  const batch = await db.batch.findFirst({ where: { id, orgId } });
+  const batch = await db.batch.findFirst({ where: { id, orgId, deletedAt: null } });
   if (!batch) throw new ApiError(404, "Unificação não encontrada.");
   return batch;
 }
@@ -70,18 +70,10 @@ export const DELETE = route(async (_req, { params }: IdParams) => {
   const { id } = await params;
   const batch = await loadBatch(s.org.id, id);
   if (batch.status === "GENERATING") throw new ApiError(409, "Aguarde a geração terminar para excluir.");
-  const jobs = await db.job.findMany({ where: { batchId: id, outputKey: { not: null } }, select: { outputKey: true } });
-  // Some da tela na hora; os arquivos (PDFs enviados, uma miniatura por página e os
-  // PDFs gerados — milhares em lotes grandes) são apagados em segundo plano.
-  await db.batch.delete({ where: { id } });
-  await audit(s.org.id, s.user.id, "batch.deleted", id);
-  const prefix = keys.batchPrefix(s.org.id, id);
-  const outputs = jobs.map((j) => j.outputKey!);
-  void (async () => {
-    await storage().deletePrefix(prefix);
-    for (let i = 0; i < outputs.length; i += 10) {
-      await Promise.all(outputs.slice(i, i + 10).map((k) => storage().delete(k)));
-    }
-  })().catch((err) => console.error("[batch.delete] limpeza do armazenamento", id, err));
-  return json({ ok: true });
+  // Vai para a lixeira: some das listas e pode ser restaurada por TRASH_DAYS dias;
+  // depois a limpeza periódica apaga de vez (arquivos e banco).
+  await db.batch.update({ where: { id }, data: { deletedAt: new Date() } });
+  await audit(s.org.id, s.user.id, "batch.trashed", id);
+  return json({ ok: true, trashDays: TRASH_DAYS });
 });
+

@@ -49,7 +49,7 @@ export const GET = route(async (req) => {
       FROM "Label" l JOIN "Batch" b ON b."id" = l."batchId"
       WHERE b."orgId" = ${orgId} AND l."createdAt" >= ${since} AND l."excluded" = false
       GROUP BY l."store"`,
-    db.batch.count({ where: { orgId, kind: "MASS", status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
+    db.batch.count({ where: { orgId, kind: "MASS", deletedAt: null, status: { notIn: ["COMPLETED"] }, files: { some: {} } } }),
     massSummary(orgId, startOfToday, machineSettings(s.org)),
   ]);
 
