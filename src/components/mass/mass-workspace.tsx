@@ -1262,7 +1262,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       return n;
     });
 
-  const selectedLots = lots.filter((l) => selected.has(l.key));
+  // Na ordem da tela (produto, kit, tamanho): é a ordem em que o PDF sai.
+  const screenOrder = new Map(groups.flatMap((g) => g.lots).map((l, i) => [l.key, i]));
+  const selectedLots = lots
+    .filter((l) => selected.has(l.key))
+    .sort((a, b) => (screenOrder.get(a.key) ?? 1e9) - (screenOrder.get(b.key) ?? 1e9));
   const selectedOrders = selectedLots.reduce((a, l) => a + l.orders, 0);
   const selectedLabels = selectedLots.reduce((a, l) => a + l.labels.filter((x) => matchesDocFilter(x, docFilter)).length, 0);
   const visibleLotKeys = groups.flatMap((g) => g.lots.map((l) => l.key));

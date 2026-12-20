@@ -94,7 +94,10 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
         .filter((l) => matchesDocFilter(l, settings.docFilter))
         .map(toEntry);
     } else if (lotFilter) {
-      entries = groupLots(ordered).flatMap((lot) => {
+      // Na ordem em que os lotes foram escolhidos (a mesma da tela); sem ordem, maior primeiro.
+      const rank = new Map((settings.lotKeys ?? []).map((k, i) => [k, i]));
+      const lotsInOrder = groupLots(ordered).sort((a, b) => (rank.get(a.key) ?? 1e9) - (rank.get(b.key) ?? 1e9));
+      entries = lotsInOrder.flatMap((lot) => {
         // Informações do produto vêm do DANFE/declaração quando houver.
         const first = lot.labels.find((l) => l.docType !== "LABEL") ?? lot.labels[0];
         const stores = [...new Set(lot.labels.map((l) => l.store).filter(Boolean))].join(", ");

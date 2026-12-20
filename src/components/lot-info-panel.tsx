@@ -33,8 +33,10 @@ export function LotInfoPanel({ job }: { job: JobDto }) {
     api<BatchDetail>(`/api/batches/${job.batchId}`)
       .then((d) => {
         const wanted = new Set(keys);
+        const rank = new Map(keys.map((k, i) => [k, i]));
         const out = groupLots(d.labels.filter((l) => !l.excluded))
           .filter((g) => wanted.has(g.key))
+          .sort((a, b) => (rank.get(a.key) ?? 0) - (rank.get(b.key) ?? 0))
           .map((g) => {
             const first = g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0];
             return {
