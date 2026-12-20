@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
-import { buildPickList } from "@/lib/picking";
+import { buildPickList, rowPieces, sizeTotals } from "@/lib/picking";
 import { variationParts } from "@/lib/size-order";
 import type { BatchDetail } from "../unify/types";
 
@@ -229,7 +229,29 @@ function RowLine({ r }: { r: PickRowT }) {
         <span className="block text-[7.5pt] leading-[1.15] break-all">{r.sku ?? ""}</span>
       </span>
       <span className="w-[19mm] shrink-0 text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</span>
-      <span className="w-[16mm] shrink-0 text-right text-[17pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</span>
+      <span className="w-[18mm] shrink-0 text-right leading-none">
+        <span className="block text-[17pt] font-bold tabular-nums">{formatNumber(r.units)}</span>
+        {rowPieces(r) !== r.units && <span className="block text-[7.5pt] font-bold tabular-nums">= {formatNumber(rowPieces(r))} peças</span>}
+      </span>
+    </div>
+  );
+}
+
+/** Total de peças de cada tamanho, já somando os kits (vai na 1ª etiqueta do produto). */
+function SizeSummary({ p }: { p: PickProductT }) {
+  const totals = sizeTotals(p.rows);
+  return (
+    <div className="mt-[1.2mm] border-[0.5mm] border-black px-[1.5mm] py-[0.8mm]">
+      <div className="text-[7.5pt] font-bold">TOTAL DE PEÇAS POR TAMANHO (já somado)</div>
+      <div className="mt-[0.5mm] flex flex-wrap gap-x-[4mm] gap-y-[0.5mm]">
+        {totals.map((t) => (
+          <span key={t.size} className="whitespace-nowrap">
+            <span className="text-[11pt] font-bold">{t.size}</span>
+            <span className="text-[9pt]"> = </span>
+            <span className="text-[13pt] font-bold tabular-nums">{formatNumber(t.pieces)}</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -275,6 +297,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
     const out: Sheet[] = [];
     list.products.forEach((p, pi) => {
       const avail = pageH - fixed - h(`[data-m='head-${pi}']`);
+      const firstAvail = avail - h(`[data-m='sum-${pi}']`);
       const lines = linesOf(p);
       const parts: { lines: Line[]; continuedKit: number | null }[] = [];
       let cur: Line[] = [];
@@ -285,7 +308,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
         const lh = line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`);
         // Cabeçalho de kit não fica sozinho no fim da etiqueta: vai junto com a próxima linha.
         const need = line.kind === "kit" && lines[li + 1] ? lh + h(`[data-m='row-${lines[li + 1].key}']`) : lh;
-        if (cur.length && used + need > avail) {
+        if (cur.length && used + need > (parts.length ? avail : firstAvail)) {
           parts.push({ lines: cur, continuedKit });
           cur = [];
           used = 0;
@@ -337,6 +360,9 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
             <div data-m={`head-${pi}`}>
               <SheetHeader p={p} i={pi} total={list.products.length} cont />
             </div>
+            <div data-m={`sum-${pi}`}>
+              <SizeSummary p={p} />
+            </div>
             {p.rows.map((r) => (
               <div key={r.key} data-m={`row-${r.key}`}>
                 <RowLine r={r} />
@@ -362,6 +388,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
             </span>
           </div>
           <SheetHeader p={sh.product} i={sh.productIndex} total={list.products.length} cont={sh.part > 1} />
+          {sh.part === 1 && <SizeSummary p={sh.product} />}
           {sh.continuedKit != null && <KitLine kit={sh.continuedKit} cont />}
           {sh.lines.map((l) => (l.kind === "kit" ? <KitLine key={l.key} kit={l.kit} /> : <RowLine key={l.key} r={l.row} />))}
           <div className="mt-auto pt-[1.5mm]">

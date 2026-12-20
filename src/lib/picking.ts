@@ -5,7 +5,7 @@
  */
 import { compact, groupLots, MIXED_LOT, variationId as varId, type LotLabel } from "./lots";
 import { fixBrokenWords } from "./pdf/sku";
-import { compareVariations } from "./size-order";
+import { compareVariations, sizeKey, variationParts } from "./size-order";
 
 const clean = (s: string | null) => (s ? fixBrokenWords(s.replace(/\s+/g, " ").trim()) : s);
 
@@ -123,3 +123,34 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
     variations: list.reduce((a, p) => a + p.rows.length, 0),
   };
 }
+
+export interface SizeTotal {
+  /** Tamanho (P, M, G…) ou idade ("4 a 6 anos"); "—" quando não reconhecido. */
+  size: string;
+  /** Peças soltas: unidades × tamanho do kit, já somado entre os kits. */
+  pieces: number;
+}
+
+/** Total de peças de cada tamanho do produto, somando todos os kits (ex.: P = 3×18 + 6×42). */
+export function sizeTotals(rows: PickRow[]): SizeTotal[] {
+  const map = new Map<string, SizeTotal & { first: PickRow }>();
+  for (const r of rows) {
+    const v = variationParts(r.variation);
+    const size = v.size ?? v.age ?? "—";
+    const pieces = r.units * (v.kit ?? 1);
+    const cur = map.get(size);
+    if (cur) cur.pieces += pieces;
+    else map.set(size, { size, pieces, first: r });
+  }
+  return [...map.values()]
+    .sort((a, b) => {
+      // Só o tamanho (P, M, G… / idade), sem olhar o kit.
+      const ka = sizeKey(a.first.variation);
+      const kb = sizeKey(b.first.variation);
+      return ka.kind - kb.kind || ka.value - kb.value;
+    })
+    .map(({ size, pieces }) => ({ size, pieces }));
+}
+
+/** Peças soltas de uma linha (unidades × kit). */
+export const rowPieces = (r: PickRow) => r.units * (variationParts(r.variation).kit ?? 1);

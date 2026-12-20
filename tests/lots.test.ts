@@ -229,3 +229,12 @@ describe("kit escrito como 'KIT 3 Calcinhas'", () =>
       ["KIT 3 Calcinhas,P", "KIT 3 Calcinhas,M", "KIT 3 Calcinhas,GG", "KIT 5 Calcinhas,P", "KIT 9 Calcinhas,P"],
     );
   }));
+
+import { sizeTotals } from "../src/lib/picking";
+
+describe("total de peças por tamanho", () =>
+  it("soma unidades × kit entre os kits", () => {
+    const row = (variation: string, units: number) => ({ key: variation, variation, sku: null, quantity: 1, orders: units, units, stores: [] });
+    const t = sizeTotals([row("Sortido, P, 3 UNIDADES", 18), row("Sortido, P, 6 UNIDADES", 42), row("Sortido, M, 3 UNIDADES", 18), row("KIT 9 Calcinhas,P", 29)]);
+    assert.deepEqual(t, [{ size: "P", pieces: 3 * 18 + 6 * 42 + 9 * 29 }, { size: "M", pieces: 54 }]);
+  }));

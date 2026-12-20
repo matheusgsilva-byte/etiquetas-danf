@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
-import { buildPickList, type MachineRule } from "@/lib/picking";
+import { buildPickList, rowPieces, sizeTotals, type MachineRule } from "@/lib/picking";
 import { fixBrokenWords } from "@/lib/pdf/sku";
 import { compareVariations, variationParts } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
@@ -821,11 +821,21 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
             }
             return (
               <article key={p.title} className="overflow-hidden rounded-xl border border-line bg-raised">
-                <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3">
-                  <h3 className="text-[15px] leading-snug font-semibold">{p.title}</h3>
-                  <p className="shrink-0 text-sm text-ink-soft tabular-nums">
-                    <strong className="text-ink">{formatNumber(p.units)}</strong> unidades
-                  </p>
+                <header className="border-b border-line px-4 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <h3 className="text-[15px] leading-snug font-semibold">{p.title}</h3>
+                    <p className="shrink-0 text-sm text-ink-soft tabular-nums">
+                      <strong className="text-ink">{formatNumber(p.units)}</strong> unidades
+                    </p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-xs text-ink-soft">Total de peças por tamanho:</span>
+                    {sizeTotals(p.rows).map((t) => (
+                      <span key={t.size} className="rounded-lg border border-line bg-paper/60 px-2 py-0.5 tabular-nums">
+                        <strong className="text-action">{t.size}</strong> = <strong>{formatNumber(t.pieces)}</strong>
+                      </span>
+                    ))}
+                  </div>
                 </header>
                 {[...kits.values()].map(({ kit, rows }) => (
                   <div key={String(kit)}>
@@ -872,9 +882,11 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
                               <span className="hidden text-right text-xs text-ink-faint sm:block">
                                 {plural(r.orders, "pedido", "pedidos")}
                               </span>
-                              <span className="w-16 shrink-0 text-right">
+                              <span className="w-24 shrink-0 text-right">
                                 <span className="figure block text-2xl leading-none font-semibold tabular-nums">{formatNumber(r.units)}</span>
-                                <span className="text-[11px] text-ink-faint">{r.units === 1 ? "unidade" : "unidades"}</span>
+                                <span className="text-[11px] text-ink-faint">
+                                  {rowPieces(r) !== r.units ? `= ${formatNumber(rowPieces(r))} peças` : r.units === 1 ? "unidade" : "unidades"}
+                                </span>
                               </span>
                             </label>
                           </li>
