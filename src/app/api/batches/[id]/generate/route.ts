@@ -72,7 +72,11 @@ export const POST = route(async (req, { params }: IdParams) => {
             where: { ...baseWhere, excluded: false },
             select: { id: true, orderRef: true, printedAt: true, docType: true },
           }),
-          await db.label.findMany({ where: { batchId: id, printedAt: { not: null } }, select: { id: true, orderRef: true, printedAt: true } }),
+          await db.label.findMany({
+            where: { batchId: id, printedAt: { not: null } },
+            select: { id: true, orderRef: true, printedAt: true, docType: true },
+          }),
+          docFilter,
         ).filter((l) => matchesDocFilter(l, docFilter)).length
       : await db.label.count({ where: { AND: [{ ...baseWhere, excluded: false }, docWhere] } });
   if (!included && lotKeys && settings.onlyPending) throw new ApiError(400, "Todos esses pedidos já foram impressos.");

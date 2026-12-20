@@ -546,7 +546,7 @@ function Lane({
 }
 
 /** Aviso de pedidos que não saem no PDF porque falta a página do tipo escolhido. */
-function MissingNote({ items, docFilter }: { items: { ref: string; key: string; text: string }[]; docFilter: DocFilter }) {
+function MissingNote({ items, docFilter, fixed }: { items: { ref: string; key: string; text: string }[]; docFilter: DocFilter; fixed?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   const what = docFilter === "LABEL" ? "etiqueta" : "DANFE/declaração";
@@ -563,8 +563,8 @@ function MissingNote({ items, docFilter }: { items: { ref: string; key: string; 
         </button>
       </p>
       <p className="mt-0.5 text-xs text-ink-soft">
-        Envie o PDF {docFilter === "LABEL" ? "de etiquetas" : "de DANFE/declaração"} desses pedidos ou escolha{" "}
-        {docFilter === "LABEL" ? "“Só DANFE/declaração”" : "“Só etiquetas”"} em O que imprimir.
+        Envie o PDF {docFilter === "LABEL" ? "de etiquetas" : "de DANFE/declaração"} desses pedidos
+        {fixed ? "." : <> ou escolha {docFilter === "LABEL" ? "“Só DANFE/declaração”" : "“Só etiquetas”"} em O que imprimir.</>}
       </p>
       {open && (
         <ul className="mt-2 max-h-48 space-y-0.5 overflow-auto text-xs">
@@ -1197,15 +1197,27 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   }, [visible, sortBy, threshold, countBy, productTotals]);
   // Restante (variações até o limite e pedidos com itens diferentes): PDF unificado.
   const restLots = lots.filter((l) => !toMachine(l));
-  const restPending = restLots.filter((l) => l.printedOrders < l.orders);
-  const restOrders = restLots.reduce((a, l) => a + l.orders, 0);
-  const restPendingOrders = restPending.reduce((a, l) => a + l.orders - l.printedOrders, 0);
+  // PDF unificado: sempre só DANFE/declaração. "Impresso" aqui = o DANFE do pedido já saiu.
+  const docPrinted = new Set(
+    labels.filter((l) => !l.excluded && l.printedAt && l.docType !== "LABEL").map((l) => l.orderRef ?? l.id),
+  );
+  const restOrderPages = new Map<string, { lot: string; pages: LabelDto[] }>();
+  for (const lot of restLots)
+    for (const l of lot.labels) {
+      const k = l.orderRef ?? l.id;
+      const cur = restOrderPages.get(k) ?? { lot: lot.key, pages: [] };
+      cur.pages.push(l);
+      restOrderPages.set(k, cur);
+    }
+  const restPendingEntries = [...restOrderPages.entries()].filter(([k]) => !docPrinted.has(k));
+  const restPendingWithDoc = restPendingEntries.filter(([, o]) => o.pages.some((p) => p.docType !== "LABEL"));
+  const restPending = restLots.filter((lot) => restPendingWithDoc.some(([, o]) => o.lot === lot.key));
+  const restOrders = restOrderPages.size;
+  const restPendingOrders = restPendingWithDoc.length;
   const restPrinted = restLots.filter((l) => l.printedOrders > 0);
   const restPrintedOrders = restPrinted.reduce((a, l) => a + l.printedOrders, 0);
   // Páginas que vão sair no PDF unificado (um pedido pode ter DANFE de 2 ou mais páginas).
-  const restPendingPages = pendingOrdersOnly(restPending.flatMap((l) => l.labels), labels.filter((l) => !l.excluded)).filter(
-    (l) => !l.excluded && matchesDocFilter(l, docFilter),
-  ).length;
+  const restPendingPages = restPendingWithDoc.reduce((a, [, o]) => a + o.pages.filter((p) => p.docType !== "LABEL").length, 0);
   const machineLots = lots.filter(toMachine);
   /** Pedidos a imprimir que não têm página do tipo escolhido (ex.: só o DANFE foi enviado, sem a etiqueta). */
   const missingFor = (list: LotView[]) => {
@@ -1224,7 +1236,13 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         return { ref: pages[0].orderRef ?? `${f.fileName ?? "arquivo"} pág. ${f.pageIndex + 1}`, key: k, text: [f.variation, f.description ?? f.sku].filter(Boolean).join(" · ") };
       });
   };
-  const restMissing = missingFor(restLots);
+  // Pedidos do unificado sem DANFE/declaração enviado (só a etiqueta veio).
+  const restMissing = restPendingEntries
+    .filter(([, o]) => !o.pages.some((p) => p.docType !== "LABEL"))
+    .map(([k, o]) => {
+      const f = o.pages[0];
+      return { ref: f.orderRef ?? `${f.fileName ?? "arquivo"} pág. ${f.pageIndex + 1}`, key: k, text: [f.variation, f.description ?? f.sku].filter(Boolean).join(" · ") };
+    });
   const machineMissing = missingFor(machineLots);
   const machineProducts = new Set(machineLots.map((l) => norm(l.first.description ?? l.first.sku ?? ""))).size;
   const machineOrders = machineLots.reduce((a, l) => a + l.orders, 0);
@@ -1294,7 +1312,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     }
   }
 
-  async function print(keys: string[], opts: { flat?: boolean; all?: boolean; pendingOnly?: boolean } = {}) {
+  async function print(keys: string[], opts: { flat?: boolean; all?: boolean; pendingOnly?: boolean; docOnly?: boolean } = {}) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
     // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
@@ -1316,7 +1334,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             // PDF unificado: só os pedidos que ainda não saíram (os já impressos ficam de fora).
             onlyPending: (!!opts.flat && !opts.all) || !!opts.pendingOnly,
             sort: restSort,
-            docFilter,
+            // O PDF unificado sai sempre só com DANFE/declaração; a escolha vale para a máquina.
+            docFilter: opts.docOnly ? "DOC" : docFilter,
             groupByMarketplace: false,
           },
           // Sem pergunta na hora de imprimir: as repetidas são revisadas no aviso amarelo.
@@ -1441,11 +1460,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               tone="glow"
               icon={<Layers className="size-5" />}
               title="PDF unificado"
-              subtitle="Todo o restante num PDF só, igual ao Unificador"
+              subtitle="Só DANFE/declaração de todo o restante, num PDF só"
               pending={restPendingOrders}
               total={restOrders}
               detail={`${plural(restPendingPages, "página", "páginas")} · ${formatNumber(mixedCount)} com itens diferentes`}
-              warning={<MissingNote items={restMissing} docFilter={docFilter} />}
+              warning={<MissingNote items={restMissing} docFilter="DOC" fixed />}
               controls={
                 <label className="flex items-center gap-2 text-sm text-ink-soft">
                   Ordem
@@ -1469,7 +1488,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     </Button>
                   )}
                   <Button
-                    onClick={() => print(restPending.map((l) => l.key), { flat: true })}
+                    onClick={() => print(restPending.map((l) => l.key), { flat: true, docOnly: true })}
                     disabled={!restPendingPages || !!locked || analyzing}
                   >
                     <Printer className="size-4" aria-hidden /> Gerar PDF unificado

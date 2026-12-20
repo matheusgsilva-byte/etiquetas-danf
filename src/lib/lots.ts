@@ -249,9 +249,12 @@ export function mergeLotKeys(rows: MergeRow[]): Map<string, string> {
 }
 
 /** Tira os pedidos que já saíram em algum PDF (qualquer página impressa conta o pedido como impresso). */
-type PrintedPage = { id: string; orderRef?: string | null; printedAt?: Date | string | null };
-export function pendingOrdersOnly<T extends PrintedPage>(labels: T[], all: PrintedPage[] = labels): T[] {
+type PrintedPage = { id: string; orderRef?: string | null; printedAt?: Date | string | null; docType?: string | null };
+export function pendingOrdersOnly<T extends PrintedPage>(labels: T[], all: PrintedPage[] = labels, only?: DocFilter): T[] {
   // "all": todas as páginas do lote, para um pedido com páginas em outro grupo contar igual.
-  const printed = new Set(all.filter((l) => l.printedAt).map((l) => l.orderRef ?? l.id));
+  // "only": conta como impresso só quem já saiu com esse tipo de página (ex.: o DANFE).
+  const printed = new Set(
+    all.filter((l) => l.printedAt && (!only || only === "ALL" || matchesDocFilter(l, only))).map((l) => l.orderRef ?? l.id),
+  );
   return labels.filter((l) => !printed.has(l.orderRef ?? l.id));
 }
