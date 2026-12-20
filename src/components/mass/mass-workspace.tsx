@@ -1695,7 +1695,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                       disabled={!!locked || !visibleLotKeys.length}
                       label="Selecionar todos"
                     />
-                    {selected.size ? plural(selected.size, "selecionada", "selecionadas") : "Selecionar todos"}
+                    {selected.size ? plural(selected.size, "selecionado", "selecionados") : "Selecionar todos"}
                   </label>
                   {(
                     [
@@ -1853,14 +1853,19 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       {/* Barra de ação fixa: aparece quando há lotes selecionados */}
       {selectedLots.length > 0 && (
         <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 lg:pl-64">
-          <div className="glass flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-action/50 px-5 py-3 shadow-[0_20px_60px_-20px_var(--color-action)]">
-            <p className="text-sm">
-              <strong className="figure text-lg">{plural(selectedLots.length, "variação", "variações")}</strong>{" "}
-              <span className="text-ink-soft">
-                · {plural(selectedOrders, "pedido", "pedidos")} · {plural(selectedLabels, "página", "páginas")}
+          <div className="glass flex w-full flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl sm:w-auto border border-action/50 py-3 pr-3 pl-5 shadow-[0_20px_60px_-20px_var(--color-action)] sm:flex-nowrap">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="figure grid size-10 shrink-0 place-items-center rounded-xl bg-action text-lg font-semibold text-paper tabular-nums">
+                {selectedLots.length}
               </span>
-            </p>
-            <div className="flex flex-wrap gap-2">
+              <p className="text-sm leading-tight whitespace-nowrap">
+                <strong className="block">{selectedLots.length === 1 ? "tamanho selecionado" : "tamanhos selecionados"}</strong>
+                <span className="text-ink-soft tabular-nums">
+                  {plural(selectedOrders, "pedido", "pedidos")} · {plural(selectedLabels, "página", "páginas")}
+                </span>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0 sm:flex-nowrap">
               <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
                 Limpar
               </Button>
@@ -1872,11 +1877,11 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   disabled={!!locked || analyzing || unprinting}
                   title="Os pedidos voltam para a fila, para imprimir de novo"
                 >
-                  {unprinting ? <Spinner /> : null} Desmarcar impressão ({formatNumber(selectedPrintedOrders)})
+                  {unprinting ? <Spinner /> : null} Desmarcar impressos ({formatNumber(selectedPrintedOrders)})
                 </Button>
               )}
-              <Button size="sm" onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
-                <Printer className="size-4" aria-hidden /> Gerar PDF dos lotes
+              <Button onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
+                <Printer className="size-4" aria-hidden /> Imprimir
               </Button>
             </div>
           </div>
