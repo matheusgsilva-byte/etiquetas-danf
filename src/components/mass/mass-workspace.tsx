@@ -290,6 +290,7 @@ function ProductRow({
             const parts = variationParts(f.variation ? fixBrokenWords(f.variation) : null);
             const prevKit = i > 0 ? variationParts(group.lots[i - 1].first.variation).kit : undefined;
             const kitHeader = parts.kit != null && parts.kit !== prevKit;
+            const multi = f.quantity != null && f.quantity > 1;
             return (
               <Fragment key={lot.key}>
               {kitHeader && (
@@ -301,6 +302,7 @@ function ProductRow({
                 className={cx(
                   "flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line py-2.5 pr-4 pl-11 last:border-0 sm:flex-nowrap",
                   selected.has(lot.key) && "bg-action-soft/60",
+                  multi && "border-l-4 border-l-tape bg-tape-soft/40 pl-10",
                 )}
               >
                 <TriCheckbox
@@ -311,21 +313,28 @@ function ProductRow({
                 />
                 <span
                   className={cx(
-                    "grid h-10 min-w-12 shrink-0 place-items-center rounded-lg px-2 text-lg font-bold",
+                    "relative grid h-10 min-w-12 shrink-0 place-items-center rounded-lg px-2 text-lg font-bold",
                     parts.size ? "bg-action-soft text-action" : "bg-line/60 text-ink-faint",
                   )}
                   title={f.variation ?? undefined}
                 >
                   {parts.size ?? "—"}
+                  {multi && (
+                    <span className="absolute -top-2 -right-2.5 rounded-full border-2 border-raised bg-tape px-1.5 text-xs leading-5 font-bold text-ink">
+                      ×{f.quantity}
+                    </span>
+                  )}
                 </span>
                 <div className="min-w-0 flex-1 basis-[calc(100%-7rem)] sm:basis-auto">
-                  <p className="flex flex-wrap items-center gap-2 text-[15px] font-medium">
+                  <p className="text-[15px] font-medium">
                     {parts.age ?? (parts.size ? parts.rest || `Tamanho ${parts.size}` : f.variation ? fixBrokenWords(f.variation) : "Sem variação")}
-                    {f.quantity != null && f.quantity > 1 && (
-                      // Pedido com 2+ do mesmo item: embala junto, por isso é um lote à parte.
-                      <Badge tone="warn">{f.quantity} em cada pedido</Badge>
-                    )}
                   </p>
+                  {multi && (
+                    // Pedido com 2+ do mesmo item: embala junto, por isso é um lote à parte.
+                    <p className="mt-0.5 text-sm font-semibold text-tape-ink">
+                      Cada pedido leva {f.quantity} deste item · embale os {f.quantity} juntos
+                    </p>
+                  )}
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
                     {parts.age && parts.rest && <span>{parts.rest}</span>}
                     {f.sku && <span className="break-all">SKU {f.sku}</span>}

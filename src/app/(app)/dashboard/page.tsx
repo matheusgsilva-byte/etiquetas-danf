@@ -102,7 +102,7 @@ function MachinePanel({ mass }: { mass: MassSummary }) {
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         {!l.mixed && l.variation && <Badge tone="info">{l.variation}</Badge>}
-                        {!l.mixed && l.quantity != null && l.quantity > 1 && <Badge tone="warn">{l.quantity} em cada pedido</Badge>}
+                        {!l.mixed && l.quantity != null && l.quantity > 1 && <Badge tone="warn">×{l.quantity} · cada pedido leva {l.quantity}</Badge>}
                         <span className="truncate text-xs text-ink-faint">{l.batchName}</span>
                       </span>
                     </span>

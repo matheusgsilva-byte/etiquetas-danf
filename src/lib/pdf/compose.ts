@@ -27,7 +27,8 @@ export interface SeparatorEntry {
   title: string;
   subtitle: string;
   /** Separador de lote (máquina de embalar): número grande e linhas de detalhe. */
-  lot?: { count: number; lines: string[] };
+  /** perOrder: quantas unidades do item vão em cada pedido (aviso quando 2+). */
+  lot?: { count: number; lines: string[]; perOrder?: number | null };
 }
 
 export type ComposeEntry = LabelEntry | SeparatorEntry;
@@ -100,6 +101,21 @@ function drawLotSeparator(page: PDFPage, font: PDFFont, bold: PDFFont, entry: Se
   page.drawText(count, { x: pad - 4, y, size: countSize, font: bold });
   y -= 22;
   page.drawText(entry.lot.count === 1 ? "pedido neste lote" : "pedidos neste lote", { x: pad, y, size: 13, font });
+
+  // Pedido com 2+ do mesmo item: aviso em caixa preta, para não embalar só 1.
+  const per = entry.lot.perOrder ?? 1;
+  if (per > 1) {
+    y -= 12;
+    const boxH = 46;
+    const top = y;
+    page.drawRectangle({ x: pad, y: top - boxH, width: inner, height: boxH, color: rgb(0, 0, 0) });
+    const warn = winAnsi(`ATENÇÃO: CADA PEDIDO LEVA ${per}`);
+    let warnSize = 15;
+    while (warnSize > 9 && bold.widthOfTextAtSize(warn, warnSize) > inner - 16) warnSize -= 0.5;
+    page.drawText(warn, { x: pad + 8, y: top - 8 - warnSize * 0.75, size: warnSize, font: bold, color: rgb(1, 1, 1) });
+    page.drawText(winAnsi(`Embale os ${per} juntos no mesmo pacote`), { x: pad + 8, y: top - boxH + 9, size: 10.5, font, color: rgb(1, 1, 1) });
+    y = top - boxH;
+  }
 
   y -= 18;
   page.drawLine({ start: { x: pad, y }, end: { x: width - pad, y }, thickness: 1.5 });

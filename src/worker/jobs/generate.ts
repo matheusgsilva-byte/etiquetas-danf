@@ -105,6 +105,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
           subtitle: `LabelHub - ${job.batch.name}`,
           lot: {
             count: lot.orders,
+            perOrder: mixed ? null : first.quantity,
             lines: mixed
               ? ["Cada pedido deste grupo tem mais de um produto ou não teve a tabela de itens lida."]
               : [
