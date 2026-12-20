@@ -294,7 +294,7 @@ function ProductRow({
             return (
               <Fragment key={lot.key}>
               {kitHeader && (
-                <li className="border-b border-line bg-paper/60 py-1.5 pl-11 text-xs font-medium text-ink-soft">
+                <li className="border-b border-line bg-paper/60 py-2.5 pl-11 text-[15px] font-semibold text-ink">
                   Kit com {plural(parts.kit!, "unidade", "unidades")}
                 </li>
               )}
@@ -840,7 +840,7 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
                 {[...kits.values()].map(({ kit, rows }) => (
                   <div key={String(kit)}>
                     {(kit != null || kits.size > 1) && (
-                      <p className="border-b border-line bg-paper/40 px-4 py-1.5 text-xs font-medium text-ink-soft">
+                      <p className="border-b border-line bg-paper/40 px-4 py-2.5 text-[15px] font-semibold text-ink">
                         {kit != null ? `Kit com ${plural(kit, "unidade", "unidades")}` : "Sem kit"}
                       </p>
                     )}
