@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { ApiError, requireSession, route, type IdParams } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { clientInfo } from "@/lib/auth/session";
@@ -23,7 +24,30 @@ export const GET = route(async (req, { params }: IdParams) => {
   if (job.status !== "COMPLETED" || !job.outputKey) throw new ApiError(409, "O PDF ainda não está disponível.");
   assertOrgKey(s.org.id, job.outputKey);
 
-  const inline = new URL(req.url).searchParams.get("inline") === "1";
+  const url = new URL(req.url);
+  const inline = url.searchParams.get("inline") === "1";
+  // ?from=N: só da página N em diante (a impressora parou no meio e vai continuar dali).
+  const from = Number(url.searchParams.get("from") ?? "");
+  if (Number.isInteger(from) && from > 1) {
+    const src = await PDFDocument.load(await storage().get(job.outputKey), { updateMetadata: false });
+    const count = src.getPageCount();
+    if (from > count) throw new ApiError(400, `Este PDF tem ${count} páginas.`);
+    const out = await PDFDocument.create();
+    const pages = await out.copyPages(src, Array.from({ length: count - from + 1 }, (_, i) => from - 1 + i));
+    for (const page of pages) out.addPage(page);
+    const bytes = await out.save({ useObjectStreams: true });
+    const name = (job.outputName ?? "etiquetas.pdf").replace(/\.pdf$/i, `_a-partir-da-${from}.pdf`);
+    return new Response(Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Length": String(bytes.length),
+        "Content-Disposition": contentDisposition(name, inline),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
   const file = await storage().stream(job.outputKey);
   if (!file) throw new ApiError(410, "O arquivo deste PDF não foi encontrado no armazenamento. Gere o PDF novamente.");
   const { ip } = await clientInfo();

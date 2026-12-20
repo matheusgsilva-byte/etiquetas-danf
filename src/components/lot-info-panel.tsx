@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatNumber, plural } from "@/lib/format";
-import { groupLots, MIXED_LOT } from "@/lib/lots";
+import { groupLots, matchesDocFilter, MIXED_LOT } from "@/lib/lots";
 import { fixBrokenWords } from "@/lib/pdf/sku";
 import type { JobDto } from "@/lib/serializers";
 import { variationParts } from "@/lib/size-order";
@@ -17,6 +17,9 @@ interface LotInfo {
   sku: string | null;
   stores: string[];
   perOrder: number | null;
+  /** Etiquetas deste lote no PDF (numeração que sai carimbada no canto). */
+  pageFrom: number;
+  pageTo: number;
 }
 
 /**
@@ -34,12 +37,20 @@ export function LotInfoPanel({ job }: { job: JobDto }) {
       .then((d) => {
         const wanted = new Set(keys);
         const rank = new Map(keys.map((k, i) => [k, i]));
+        const filter = job.settings.docFilter ?? "ALL";
+        const sep = job.settings.lotSeparators ? 1 : 0;
+        let page = 0;
         const out = groupLots(d.labels.filter((l) => !l.excluded))
           .filter((g) => wanted.has(g.key))
           .sort((a, b) => (rank.get(a.key) ?? 0) - (rank.get(b.key) ?? 0))
           .map((g) => {
             const first = g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0];
+            const pages = g.labels.filter((l) => matchesDocFilter(l, filter)).length + sep;
+            const pageFrom = page + 1;
+            page += pages;
             return {
+              pageFrom,
+              pageTo: page,
               key: g.key,
               orders: g.orders,
               title:
@@ -78,6 +89,11 @@ export function LotInfoPanel({ job }: { job: JobDto }) {
               <div>
                 <p className="text-6xl leading-none font-bold tabular-nums">{formatNumber(l.orders)}</p>
                 <p className="mt-1 text-base">{l.orders === 1 ? "pedido neste lote" : "pedidos neste lote"}</p>
+                {l.pageTo >= l.pageFrom && (
+                  <p className="mt-2 inline-block border-2 border-black px-2 py-0.5 text-sm font-bold tabular-nums">
+                    {l.pageFrom === l.pageTo ? `Etiqueta ${l.pageFrom}` : `Etiquetas ${l.pageFrom} a ${l.pageTo}`}
+                  </p>
+                )}
               </div>
               {l.perOrder != null && l.perOrder > 1 && (
                 <div className="bg-black px-3 py-2 text-white">

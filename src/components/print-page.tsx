@@ -53,6 +53,16 @@ export function PrintPage({ jobId }: { jobId: string | null }) {
   };
 
   const ready = job?.status === "COMPLETED" && job.downloadable;
+  // "Parou no meio?": imprime de novo só a partir da etiqueta N.
+  const [from, setFrom] = useState("");
+  const [startAt, setStartAt] = useState(1);
+  const pdfSrc = `/api/jobs/${jobId}/download?inline=1${startAt > 1 ? `&from=${startAt}` : ""}`;
+  const resume = () => {
+    const n = Math.floor(Number(from));
+    if (!job?.pageCount || !Number.isFinite(n) || n < 1 || n > job.pageCount) return;
+    printed.current = false;
+    setStartAt(n);
+  };
 
   if (ready) {
     return (
@@ -64,7 +74,32 @@ export function PrintPage({ jobId }: { jobId: string | null }) {
               {job.outputName} · {job.pageCount} {job.pageCount === 1 ? "página" : "páginas"}
             </span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(job.pageCount ?? 0) > 1 && (
+              <form
+                className="flex items-center gap-2 rounded-lg border border-white/15 px-2 py-1 text-sm"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  resume();
+                }}
+              >
+                <span className="text-white/80">{startAt > 1 ? `Imprimindo da ${startAt} em diante ·` : "Parou no meio?"} Continuar da etiqueta</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={job.pageCount ?? undefined}
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  placeholder="nº"
+                  aria-label="Número da etiqueta para continuar"
+                  className="h-7 w-16 rounded-md border border-white/20 bg-white/10 px-2 text-center text-white tabular-nums placeholder:text-white/40"
+                />
+                <span className="text-white/60">de {job.pageCount}</span>
+                <Button size="sm" variant="secondary" type="submit" disabled={!from}>
+                  Continuar
+                </Button>
+              </form>
+            )}
             <a href={`/api/jobs/${jobId}/download`} className={buttonClass("secondary", "sm")}>
               <Download className="size-4" aria-hidden /> Baixar
             </a>
@@ -77,7 +112,8 @@ export function PrintPage({ jobId }: { jobId: string | null }) {
         <LotInfoPanel job={job} />
         <iframe
           ref={frame}
-          src={`/api/jobs/${jobId}/download?inline=1`}
+          key={startAt}
+          src={pdfSrc}
           title="PDF para impressão"
           className="min-h-0 w-full flex-1 border-0 bg-white"
           onLoad={() => {

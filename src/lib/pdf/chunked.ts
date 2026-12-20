@@ -33,6 +33,8 @@ export async function composeToFile(
     loadSource: (sourceId: string) => Promise<PDFDocument>;
     title?: string;
     onProgress?: (done: number, total: number) => void | Promise<void>;
+    /** Numera as páginas "N/T" (só com uma etiqueta por página). */
+    numberPages?: boolean;
   },
 ): Promise<ChunkedResult> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "labelhub-out-"));
@@ -81,6 +83,8 @@ export async function composeToFile(
         preferredSources: [...cache.keys()].reverse(),
         title: options.title,
         onProgress: (d) => options.onProgress?.(done + d, total),
+        // Uma etiqueta por página: a página N do PDF é a entrada N.
+        numbering: options.numberPages ? { offset: done, total } : undefined,
       });
       await validateOutput(r.bytes, r);
       const part = path.join(dir, `parte-${String(i).padStart(4, "0")}.pdf`);

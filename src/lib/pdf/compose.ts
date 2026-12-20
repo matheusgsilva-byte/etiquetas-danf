@@ -54,6 +54,11 @@ export interface ComposeOptions {
   title?: string;
   /** Arquivos de origem já abertos: processados primeiro para evitar recarregar. */
   preferredSources?: string[];
+  /**
+   * Carimba "N/T" no canto de baixo de cada página (impressão em massa): se a
+   * impressora parar, a última etiqueta que saiu diz onde continuar.
+   */
+  numbering?: { offset: number; total: number };
 }
 
 const SEPARATOR_SIZE = { width: 100 * MM_TO_PT, height: 150 * MM_TO_PT };
@@ -299,6 +304,21 @@ export async function composeDocument(entries: ComposeEntry[], options: ComposeO
   }
 
   if (out.getPageCount() === 0) throw new Error("Nenhuma página foi gerada.");
+  if (options.numbering) {
+    const { offset, total: all } = options.numbering;
+    out.getPages().forEach((page, i) => {
+      const text = `${offset + i + 1}/${all}`;
+      const size = 8;
+      const w = bold.widthOfTextAtSize(text, size) + 6;
+      const h = size + 4;
+      const { width } = page.getSize();
+      const x = width - w - 3;
+      const y = 3;
+      // Fundo branco com borda: lê bem mesmo se cair sobre algo da etiqueta.
+      page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1), borderColor: rgb(0, 0, 0), borderWidth: 0.6 });
+      page.drawText(text, { x: x + 3, y: y + 3, size, font: bold, color: rgb(0, 0, 0) });
+    });
+  }
   const bytes = await out.save({ useObjectStreams: true });
   return {
     bytes,

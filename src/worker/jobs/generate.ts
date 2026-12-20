@@ -157,6 +157,8 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
       settings,
       loadSource,
       title: job.batch.name,
+      // Impressão em massa (uma etiqueta 10x15 por página): numera "N/T" em cada uma.
+      numberPages: !!lotFilter && settings.format === "LABEL_100x150" && settings.perSheet === 1,
       onProgress: async (done, total) => {
         const pct = Math.floor((done / total) * 80);
         if (pct === lastPct) return;
