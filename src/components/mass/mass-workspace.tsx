@@ -1875,15 +1875,6 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   {unprinting ? <Spinner /> : null} Desmarcar impressão ({formatNumber(selectedPrintedOrders)})
                 </Button>
               )}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => print(selectedLots.map((l) => l.key), { flat: true, all: true })}
-                disabled={!!locked || analyzing}
-                title="Todos os pedidos selecionados num PDF só, sem folhas de início, como no Unificador"
-              >
-                <Layers className="size-4" aria-hidden /> PDF unificado
-              </Button>
               <Button size="sm" onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
                 <Printer className="size-4" aria-hidden /> Gerar PDF dos lotes
               </Button>
