@@ -58,7 +58,7 @@ export const POST = route(async (req) => {
   // A máquina de embalar usa etiqueta 10 × 15 em tamanho real.
   const settings =
     body.kind === "MASS"
-      ? normalizeSettings({ format: "LABEL_100x150", scaleMode: "FIT", trimWhitespace: false, autoRotate: false, lotSeparators: true })
+      ? normalizeSettings({ format: "LABEL_100x150", scaleMode: "FIT", trimWhitespace: false, autoRotate: false, lotSeparators: false })
       : normalizeSettings(s.org.defaultSettings);
   const batch = await db.batch.create({
     data: { orgId: s.org.id, createdById: s.user.id, name, kind: body.kind, settings },
