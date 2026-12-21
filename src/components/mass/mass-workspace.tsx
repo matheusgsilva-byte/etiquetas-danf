@@ -908,14 +908,17 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
 function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: string; title: string | null; onSaved: () => void }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(title ?? "");
+  // O campo já vem com o texto de hoje ("Impressão em massa"); a data e a hora ficam fixas.
+  const DEFAULT = "Impressão em massa";
+  const [value, setValue] = useState(title ?? DEFAULT);
   const [saving, setSaving] = useState(false);
-  useEffect(() => setValue(title ?? ""), [title]);
+  useEffect(() => setValue(title ?? DEFAULT), [title]);
   const when = name.replace(/^Impressão em massa\s*/i, "");
   async function save() {
     setSaving(true);
     try {
-      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { title: value.trim() || null } });
+      const t = value.trim();
+      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { title: t && t !== DEFAULT ? t : null } });
       setEditing(false);
       onSaved();
     } catch (err) {
@@ -941,15 +944,17 @@ function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: 
           onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
           placeholder="Ex.: Black Friday, Pedidos da manhã…"
           aria-label="Título da impressão"
+          onFocus={(e) => e.target.select()}
           className="h-11 w-full max-w-md rounded-lg border border-action bg-raised px-3 text-xl font-semibold focus:outline-none"
         />
+        <span className="text-xl font-normal text-ink-soft">{when}</span>
         <Button type="submit" size="sm" loading={saving}>
           Salvar
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => (setValue(title ?? ""), setEditing(false))}>
+        <Button type="button" size="sm" variant="ghost" onClick={() => (setValue(title ?? DEFAULT), setEditing(false))}>
           Cancelar
         </Button>
-        <span className="w-full text-sm text-ink-faint">A data e a hora ({when}) continuam junto do título.</span>
+        <span className="w-full text-sm text-ink-faint">Edite o texto; a data e a hora ficam sempre junto.</span>
       </form>
     );
   }
@@ -970,7 +975,7 @@ function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: 
           className="self-center text-sm font-normal text-action hover:underline"
         >
           <Pencil className="mr-1 inline size-3.5" aria-hidden />
-          {title ? "Editar título" : "Adicionar título"}
+          Editar título
         </button>
       </h1>
     </div>
