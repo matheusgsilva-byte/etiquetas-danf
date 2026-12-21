@@ -9,6 +9,7 @@ import { Badge } from "../ui";
 type Item = {
   id: string;
   name: string;
+  title: string | null;
   status: string;
   updatedAt: string;
   files: number;
@@ -38,8 +39,8 @@ export function MassList() {
             >
               <span className="min-w-0">
                 {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
-                <span className="block text-xs text-ink-faint">Impressão em massa</span>
-                <span className="block truncate font-medium">{b.name.replace(/^Impressão em massa\s*/i, "") || b.name}</span>
+                <span className="block truncate text-xs text-ink-faint">{b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}</span>
+                <span className="block truncate font-medium">{b.title ?? (b.name.replace(/^Impressão em massa\s*/i, "") || b.name)}</span>
                 <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
               </span>
               <span className="text-right">

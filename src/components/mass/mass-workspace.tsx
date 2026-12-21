@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Pencil, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
@@ -904,6 +904,79 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
   );
 }
 
+/** Título da impressão: a equipe dá um nome (ex.: "Black Friday"); a data e a hora continuam. */
+function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: string; title: string | null; onSaved: () => void }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title ?? "");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setValue(title ?? ""), [title]);
+  const when = name.replace(/^Impressão em massa\s*/i, "");
+  async function save() {
+    setSaving(true);
+    try {
+      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { title: value.trim() || null } });
+      setEditing(false);
+      onSaved();
+    } catch (err) {
+      toast((err as Error).message, "danger");
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (editing) {
+    return (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input
+          autoFocus
+          value={value}
+          maxLength={80}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+          placeholder="Ex.: Black Friday, Pedidos da manhã…"
+          aria-label="Título da impressão"
+          className="h-11 w-full max-w-md rounded-lg border border-action bg-raised px-3 text-xl font-semibold focus:outline-none"
+        />
+        <Button type="submit" size="sm" loading={saving}>
+          Salvar
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => (setValue(title ?? ""), setEditing(false))}>
+          Cancelar
+        </Button>
+        <span className="w-full text-sm text-ink-faint">A data e a hora ({when}) continuam junto do título.</span>
+      </form>
+    );
+  }
+  return (
+    <div>
+      <h1 className="flex flex-wrap items-baseline gap-x-3 text-2xl font-semibold sm:text-[28px]">
+        {title ? (
+          <>
+            <span>{title}</span>
+            <span className="text-lg font-normal text-ink-soft sm:text-xl">{when}</span>
+          </>
+        ) : (
+          <span>{name}</span>
+        )}
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="self-center text-sm font-normal text-action hover:underline"
+        >
+          <Pencil className="mr-1 inline size-3.5" aria-hidden />
+          {title ? "Editar título" : "Adicionar título"}
+        </button>
+      </h1>
+    </div>
+  );
+}
+
 export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: string | null; emptyExtra?: React.ReactNode }) {
   const router = useRouter();
   const toast = useToast();
@@ -1386,7 +1459,16 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     <div className="space-y-6 pb-28">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold sm:text-[28px]">{data?.batch.name ?? "Impressão em massa"}</h1>
+          {data && batchId ? (
+            <BatchTitle
+              batchId={batchId}
+              name={data.batch.name}
+              title={data.batch.title ?? null}
+              onSaved={() => load(batchId)}
+            />
+          ) : (
+            <h1 className="text-2xl font-semibold sm:text-[28px]">Impressão em massa</h1>
+          )}
           <p className="mt-1 max-w-2xl text-ink-soft">
             Pedidos iguais (mesmo produto, tamanho e quantidade) viram um lote. Imprima lote por lote na etiqueta 10 × 15 e passe na máquina de
             embalar.

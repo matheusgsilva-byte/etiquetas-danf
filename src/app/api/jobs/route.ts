@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { json, requireSession, route } from "@/lib/api";
+import { batchLabel } from "@/lib/batch-name";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
 
@@ -50,7 +51,7 @@ export const GET = route(async (req) => {
       orderBy: { queuedAt: "desc" },
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: { batch: { select: { name: true } } },
+      include: { batch: { select: { name: true, title: true } } },
     }),
   ]);
 
@@ -58,6 +59,6 @@ export const GET = route(async (req) => {
     total,
     page,
     pageSize,
-    jobs: jobs.map((j) => ({ ...serializeJob(j), batchName: j.batch.name })),
+    jobs: jobs.map((j) => ({ ...serializeJob(j), batchName: batchLabel(j.batch) })),
   });
 });

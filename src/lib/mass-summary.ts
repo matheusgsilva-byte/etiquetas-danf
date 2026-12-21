@@ -2,6 +2,7 @@
  * Resumo da impressão em massa para o Painel: o que ainda falta imprimir na
  * máquina de embalar, o que já saiu hoje e os próximos lotes da fila.
  */
+import { batchLabel } from "./batch-name";
 import { db } from "./db";
 import { countOrders, groupLots, MIXED_LOT } from "./lots";
 import { normalizeSettings } from "./output-settings";
@@ -46,6 +47,7 @@ export async function massSummary(orgId: string, startOfToday: Date, rule: Machi
       select: {
         id: true,
         name: true,
+        title: true,
         status: true,
         updatedAt: true,
         labels: {
@@ -79,7 +81,7 @@ export async function massSummary(orgId: string, startOfToday: Date, rule: Machi
       pending.push({
         machine: machine.has(lot.key),
         batchId: b.id,
-        batchName: b.name,
+        batchName: batchLabel(b),
         key: lot.key,
         count: lot.orders - printedOrders.size,
         description: first.description ? fixBrokenWords(first.description) : null,
@@ -91,7 +93,7 @@ export async function massSummary(orgId: string, startOfToday: Date, rule: Machi
     }
     progress.push({
       id: b.id,
-      name: b.name,
+      name: batchLabel(b),
       updatedAt: b.updatedAt,
       orders: countOrders(b.labels),
       printed,

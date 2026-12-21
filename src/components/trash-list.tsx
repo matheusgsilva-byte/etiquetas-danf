@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { TRASH_DAYS } from "@/lib/trash";
 import { Button, useToast } from "./ui";
 
-type Item = { id: string; name: string; deletedAt: string; labels: number };
+type Item = { id: string; name: string; title: string | null; deletedAt: string; labels: number };
 
 /** Lixeira: impressões excluídas nos últimos dias, com "Restaurar". */
 export function TrashList({ kind }: { kind: "MASS" | "UNIFY" }) {
@@ -61,7 +61,7 @@ export function TrashList({ kind }: { kind: "MASS" | "UNIFY" }) {
             return (
               <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">{b.name}</span>
+                  <span className="block truncate font-medium">{b.title ? `${b.title} · ${b.name}` : b.name}</span>
                   <span className="text-xs text-ink-faint">
                     Excluída em {formatDateTime(b.deletedAt)} · apagada de vez em {formatDateTime(purge.toISOString())}
                   </span>

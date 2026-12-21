@@ -46,6 +46,8 @@ export const GET = route(async (_req, { params }: IdParams) => {
 
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
+  /** Título livre; vazio ou null tira o título. */
+  title: z.string().trim().max(80).nullable().optional(),
   settings: outputSettingsSchema.partial().optional(),
 });
 
@@ -58,6 +60,7 @@ export const PATCH = route(async (req, { params }: IdParams) => {
     where: { id: batch.id },
     data: {
       name: body.name,
+      title: body.title === undefined ? undefined : body.title || null,
       settings: body.settings ? normalizeSettings({ ...normalizeSettings(batch.settings), ...body.settings }) : undefined,
     },
   });

@@ -1,5 +1,6 @@
 import { json, requireSession, route } from "@/lib/api";
 import { machineSettings } from "@/lib/machine-settings";
+import { batchLabel } from "@/lib/batch-name";
 import { db } from "@/lib/db";
 import { serializeJob } from "@/lib/serializers";
 import { massSummary } from "@/lib/mass-summary";
@@ -28,7 +29,7 @@ export const GET = route(async (req) => {
       where: { orgId, deletedAt: null },
       orderBy: { queuedAt: "desc" },
       take: 8,
-      include: { batch: { select: { name: true } } },
+      include: { batch: { select: { name: true, title: true } } },
     }),
     db.job.count({ where: { orgId, status: { in: ["QUEUED", "PROCESSING"] } } }),
     getUsage(orgId),
@@ -105,7 +106,7 @@ export const GET = route(async (req) => {
     byMarketplace,
     statusCounts: Object.fromEntries(statusCounts.map((c) => [c.status, c._count])),
     daily: [...daily.entries()].map(([date, labels]) => ({ date, labels })),
-    recent: recent.map((j) => ({ ...serializeJob(j), batchName: j.batch.name })),
+    recent: recent.map((j) => ({ ...serializeJob(j), batchName: batchLabel(j.batch) })),
     usage,
     today: {
       labels: labelsToday,
