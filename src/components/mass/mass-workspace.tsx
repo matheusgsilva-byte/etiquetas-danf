@@ -487,7 +487,11 @@ function Lane({
   controls,
   actions,
   warning,
+  onUnprint,
+  unprintDisabled,
 }: {
+  onUnprint?: () => void;
+  unprintDisabled?: boolean;
   tone: "action" | "glow";
   icon: React.ReactNode;
   title: string;
@@ -526,9 +530,23 @@ function Lane({
             <span className="text-ink-faint"> · {detail}</span>
           </p>
         </div>
-        <p className="text-right text-xs text-ink-faint tabular-nums">
-          {formatNumber(done)} de {formatNumber(total)} impressos
-        </p>
+        <div className="shrink-0 text-right text-xs text-ink-faint tabular-nums">
+          <p>
+            {formatNumber(done)} de {formatNumber(total)} impressos
+          </p>
+          {onUnprint && (
+            // Volta os impressos para a fila (para reimprimir). Sem senha.
+            <button
+              type="button"
+              onClick={onUnprint}
+              disabled={unprintDisabled}
+              className="mt-0.5 text-action hover:underline disabled:opacity-50"
+              title="Os pedidos voltam para a fila, para imprimir de novo"
+            >
+              Desmarcar impressos
+            </button>
+          )}
+        </div>
       </div>
       <div className="mx-5 mt-3 mb-5 h-2 overflow-hidden rounded-full bg-line" aria-hidden>
         <span
@@ -537,7 +555,7 @@ function Lane({
         />
       </div>
       {warning}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
+      <div className="mt-auto flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
         {controls}
         <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
       </div>
@@ -1510,30 +1528,26 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   : plural(machineLots.length, "variação", "variações")
               }
               warning={<MissingNote items={machineMissing} docFilter={docFilter} />}
+              onUnprint={machinePrinted.length > 0 ? () => unprint(machinePrinted.map((l) => l.key)) : undefined}
+              unprintDisabled={!!locked || unprinting}
               controls={
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
-                  <span>
-                    {countBy === "PRODUCT" ? "Produtos" : "Variações"} com mais de{" "}
-                    <strong className="figure text-base text-ink">{threshold}</strong> pedidos
-                    <span className="text-ink-faint"> · {countBy === "PRODUCT" ? "total do produto" : "por variação"}</span>
-                  </span>
+                <div className="min-w-0 text-sm leading-snug text-ink-soft">
+                  <p>
+                    Mais de <strong className="figure text-base text-ink">{threshold}</strong> pedidos{" "}
+                    {countBy === "PRODUCT" ? "por produto" : "por variação"}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setEditMachine(true)}
-                    className="flex items-center gap-1 text-action hover:underline"
+                    className="mt-0.5 flex items-center gap-1 text-xs text-action hover:underline"
                     title="Mudar a regra da máquina (pede senha)"
                   >
-                    <Lock className="size-3.5" aria-hidden /> Alterar
+                    <Lock className="size-3" aria-hidden /> Alterar regra
                   </button>
                 </div>
               }
               actions={
                 <>
-                  {machinePrinted.length > 0 && (
-                    <Button variant="ghost" size="sm" onClick={() => unprint(machinePrinted.map((l) => l.key))} disabled={!!locked || unprinting}>
-                      Desmarcar impressos
-                    </Button>
-                  )}
                   {batchId && machineOrders > 0 && (
                     // Lista de separação 10×15: o que tirar do estoque para estes lotes.
                     <a
@@ -1573,13 +1587,10 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   </Select>
                 </label>
               }
+              onUnprint={restPrintedOrders > 0 ? () => unprint(restPrinted.map((l) => l.key)) : undefined}
+              unprintDisabled={!!locked || unprinting}
               actions={
                 <>
-                  {restPrintedOrders > 0 && (
-                    <Button variant="ghost" size="sm" onClick={() => unprint(restPrinted.map((l) => l.key))} disabled={!!locked || unprinting}>
-                      {unprinting ? <Spinner /> : null} Desmarcar impressos
-                    </Button>
-                  )}
                   <Button
                     onClick={() => print(restPending.map((l) => l.key), { flat: true, docOnly: true })}
                     disabled={!restPendingPages || !!locked || analyzing}
