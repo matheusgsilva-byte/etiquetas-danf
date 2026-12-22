@@ -16,6 +16,8 @@ type Item = {
   labels: number;
   printedPages: number;
   activePages: number;
+  orders: number;
+  printedOrders: number;
 };
 
 /** Impressões em massa anteriores, para continuar imprimindo os lotes. */
@@ -44,15 +46,15 @@ export function MassList() {
                 <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
               </span>
               <span className="text-right">
-                <span className="figure block text-2xl font-semibold">{formatNumber(b.labels)}</span>
-                <span className="block text-xs text-ink-faint">páginas</span>
+                <span className="figure block text-2xl font-semibold">{formatNumber(b.orders)}</span>
+                <span className="block text-xs text-ink-faint">{b.orders === 1 ? "pedido" : "pedidos"}</span>
                 {b.status === "GENERATING" ? (
                   <Badge tone="info">Gerando</Badge>
-                ) : b.activePages && b.printedPages >= b.activePages ? (
+                ) : b.orders && b.printedOrders >= b.orders ? (
                   <Badge tone="ok">Toda impressa</Badge>
                 ) : (
-                  <Badge tone={b.printedPages ? "warn" : "neutral"}>
-                    {b.printedPages ? `${Math.round((b.printedPages / Math.max(1, b.activePages)) * 100)}% impressa` : "Não impressa"}
+                  <Badge tone={b.printedOrders ? "warn" : "neutral"}>
+                    {b.printedOrders ? `${Math.round((b.printedOrders / Math.max(1, b.orders)) * 100)}% impressa` : "Não impressa"}
                   </Badge>
                 )}
               </span>

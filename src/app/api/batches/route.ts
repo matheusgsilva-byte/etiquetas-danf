@@ -35,6 +35,18 @@ export const GET = route(async (req) => {
     kind === "MASS" && batches.length
       ? await db.label.groupBy({ by: ["batchId"], where: { batchId: { in: batches.map((b) => b.id) }, excluded: false }, _count: true })
       : [];
+  // Pedidos (não páginas): etiqueta + DANFE do mesmo pedido contam 1. Impresso = alguma página impressa.
+  const orderRows =
+    kind === "MASS" && batches.length
+      ? await db.$queryRaw<{ batchId: string; orders: bigint; printed: bigint }[]>`
+          SELECT "batchId",
+                 COUNT(DISTINCT COALESCE("orderRef", id)) AS orders,
+                 COUNT(DISTINCT COALESCE("orderRef", id)) FILTER (WHERE "printedAt" IS NOT NULL) AS printed
+          FROM "Label"
+          WHERE "batchId" = ANY(${batches.map((b) => b.id)}) AND excluded = false
+          GROUP BY "batchId"`
+      : [];
+  const ordersBy = new Map(orderRows.map((r) => [r.batchId, { orders: Number(r.orders), printed: Number(r.printed) }]));
   const printedBy = new Map(printed.map((p) => [p.batchId, p._count]));
   const activeBy = new Map(active.map((p) => [p.batchId, p._count]));
   return json({
@@ -44,6 +56,8 @@ export const GET = route(async (req) => {
       labels: b._count.labels,
       printedPages: printedBy.get(b.id) ?? 0,
       activePages: activeBy.get(b.id) ?? b._count.labels,
+      orders: ordersBy.get(b.id)?.orders ?? 0,
+      printedOrders: ordersBy.get(b.id)?.printed ?? 0,
     })),
   });
 });
