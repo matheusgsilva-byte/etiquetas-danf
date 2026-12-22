@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Pencil } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { cx } from "../ui";
@@ -35,26 +36,27 @@ export function MassList() {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {items.map((b) => (
           <li key={b.id}>
-            <Link
-              href={`/massa/${b.id}`}
-              className="glass flex h-full flex-col gap-3 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60"
-            >
-              <span className="flex items-start justify-between gap-4">
-                <span className="min-w-0">
+            <div className="glass relative flex h-full flex-col gap-3 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60">
+              {/* O card todo abre a impressão; o título fica por cima para poder editar. */}
+              <Link href={`/massa/${b.id}`} className="absolute inset-0 rounded-xl" aria-label={`Abrir ${b.title ?? b.name}`} />
+              <span className="pointer-events-none relative flex items-start justify-between gap-4">
+                <span className="min-w-0 flex-1">
                   {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
                   <span className="block truncate text-xs text-ink-faint">
                     {b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}
                   </span>
-                  <span className="block truncate font-semibold">{b.title ?? (b.name.replace(/^Impressão em massa\s*/i, "") || b.name)}</span>
+                  <TitleEdit item={b} onSaved={(title) => setItems((xs) => xs?.map((x) => (x.id === b.id ? { ...x, title } : x)) ?? xs)} />
                 </span>
                 <span className="shrink-0 text-right leading-none">
                   <span className="figure block text-2xl font-semibold tabular-nums">{formatNumber(b.orders)}</span>
                   <span className="mt-1 block text-xs text-ink-faint">{b.orders === 1 ? "pedido" : "pedidos"}</span>
                 </span>
               </span>
-              <Progress b={b} />
-              <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
-            </Link>
+              <span className="pointer-events-none relative">
+                <Progress b={b} />
+              </span>
+              <span className="pointer-events-none relative text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
+            </div>
           </li>
         ))}
       </ul>
@@ -80,5 +82,72 @@ function Progress({ b }: { b: Item }) {
         <span className={cx("block h-full rounded-full", done ? "bg-ok" : "bg-action")} style={{ width: `${pct}%` }} />
       </span>
     </span>
+  );
+}
+
+const DEFAULT_TITLE = "Impressão em massa";
+
+/** Título do card: clicar abre um campo para renomear (Enter salva, Esc cancela). */
+function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | null) => void }) {
+  const shown = item.title ?? (item.name.replace(/^Impressão em massa\s*/i, "") || item.name);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
+  async function save() {
+    const t = value.trim();
+    const title = t && t !== DEFAULT_TITLE ? t : null;
+    if (title === item.title) return setEditing(false);
+    setSaving(true);
+    try {
+      await api(`/api/batches/${item.id}`, { method: "PATCH", json: { title } });
+      onSaved(title);
+      setEditing(false);
+    } catch {
+      input.current?.focus();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (editing)
+    return (
+      <form
+        className="pointer-events-auto relative z-10 mt-0.5 flex items-center gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <input
+          ref={input}
+          value={value}
+          maxLength={80}
+          disabled={saving}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+          onBlur={() => !saving && void save()}
+          aria-label="Nome da impressão"
+          className="h-8 min-w-0 flex-1 rounded-md border border-action bg-paper px-2 text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-action/30"
+        />
+      </form>
+    );
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setValue(item.title ?? DEFAULT_TITLE);
+        setEditing(true);
+      }}
+      title="Clique para renomear"
+      className="group pointer-events-auto relative z-10 -mx-1 mt-0.5 flex max-w-full items-center gap-1.5 rounded px-1 text-left font-semibold hover:bg-action-soft"
+    >
+      <span className="truncate">{shown}</span>
+      <Pencil className="size-3.5 shrink-0 text-ink-faint opacity-60 group-hover:text-action group-hover:opacity-100" aria-hidden />
+    </button>
   );
 }
