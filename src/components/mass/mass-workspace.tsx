@@ -769,17 +769,6 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
             </button>
           ))}
         </div>
-        <div className="flex gap-2">
-          <a
-            href={`/separacao/${batchId}?formato=lista${pendingOnly ? "" : "&todos=1"}`}
-            target="_blank"
-            rel="noopener"
-            title="Um produto por etiqueta 10×15 (deitada), com todos os tamanhos"
-            className={cx(buttonClass("secondary", "sm"), !list.products.length && "pointer-events-none opacity-50")}
-          >
-            <Printer className="size-4" aria-hidden /> Imprimir lista 10×15
-          </a>
-        </div>
       </div>
 
       {list.products.length > 0 && (
@@ -1544,6 +1533,18 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                     <Button variant="ghost" size="sm" onClick={() => unprint(machinePrinted.map((l) => l.key))} disabled={!!locked || unprinting}>
                       Desmarcar impressos
                     </Button>
+                  )}
+                  {batchId && machineOrders > 0 && (
+                    // Lista de separação 10×15: o que tirar do estoque para estes lotes.
+                    <a
+                      href={`/separacao/${batchId}?formato=lista${machinePendingOrders > 0 ? "" : "&todos=1"}`}
+                      target="_blank"
+                      rel="noopener"
+                      title="Um produto por etiqueta 10×15, com todos os tamanhos a separar"
+                      className={buttonClass("primary", "md", "gap-2")}
+                    >
+                      <ClipboardList className="size-4" aria-hidden /> Imprimir lista de separação
+                    </a>
                   )}
                 </>
               }
