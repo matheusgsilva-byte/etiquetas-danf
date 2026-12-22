@@ -50,16 +50,20 @@ export function sizeKey(variation: string | null | undefined): SizeKey {
   const rest = kitMatch ? v.replace(kitMatch.text, " ") : v;
 
   // Idade/numeração: "2 A 4 ANOS", "(6 A 8 ANOS)", "12 ANOS", "8Y", "6-7Y", "14ANOS", "38".
+  // Com "anos"/"Y"/"meses" é idade, mesmo que tenha letra junto ("P - 2 A 4 ANOS").
   const age =
-    rest.match(/(\d+(?:[.,]\d+)?)\s*(?:A|-|–|\/|ATE)\s*\d+\s*(?:ANOS?|Y|M(?:ESES)?)?\b/) ??
+    rest.match(/(\d+(?:[.,]\d+)?)\s*(?:A|-|–|\/|ATE)\s*\d+\s*(?:ANOS?|Y|M(?:ESES)?)\b/) ??
     rest.match(/(\d+(?:[.,]\d+)?)\s*(?:ANOS?|Y|MESES)\b/);
   if (age) return { kit, kind: 0, value: Number(age[1].replace(",", ".")) };
 
+  // Letra (P, M, G, GG) manda sobre numeração solta: "M - 38/40", "P - 36".
   const tokens = rest.split(/[^A-Z0-9]+/).filter(Boolean);
   for (const t of tokens) {
     const r = LETTER_RANK.get(t);
     if (r != null) return { kit, kind: 1, value: r };
   }
+  const range = rest.match(/(\d+(?:[.,]\d+)?)\s*(?:A|-|–|\/|ATE)\s*\d+\b/);
+  if (range) return { kit, kind: 0, value: Number(range[1].replace(",", ".")) };
   if (/TAMANHO\s+UNICO|\bUNICO\b|\bU\b/.test(rest)) return { kit, kind: 2, value: 0 };
   const num = tokens.find((t) => /^\d{1,3}$/.test(t));
   if (num) return { kit, kind: 0, value: Number(num) };
