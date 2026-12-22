@@ -11,12 +11,13 @@ const LETTER_RANK = new Map(LETTER_SIZES.map((s, i) => [s, i]));
 
 /** Peças que aparecem como "3 Calcinhas", "5 Cuecas"… nas variações. */
 const ITEM_WORDS =
-  "UNIDADES?|UNID\\.?|UN|PARES?|PCS?|PE[ÇC]AS?|CALCINHAS?|CUECAS?|MEIAS?|SUTI[ÃA]S?|TOPS?|BERMUDAS?|SHORTS?|CAMISETAS?|BODIES|BODYS?|CAMISAS?|BLUSAS?|REGATAS?|PIJAMAS?|SHORTINHOS?";
+  "UNIDADE ?S|UNIDADE|UNID\\.?|UN|PARES?|PCS?|PE[ÇC]AS?|CALCINHAS?|CUECAS?|MEIAS?|SUTI[ÃA]S?|TOPS?|BERMUDAS?|SHORTS?|CAMISETAS?|BODIES|BODYS?|CAMISAS?|BLUSAS?|REGATAS?|PIJAMAS?|SHORTINHOS?";
 
 /** Acha o kit na variação: "3 UNIDADES", "KIT 3", "Kit com 5", "3 Calcinhas". */
 function matchKit(text: string): { kit: number; text: string; keep: string } | null {
   const unit = text.match(new RegExp(`(\\d+)\\s*(?:${ITEM_WORDS})\\b`, "i"));
-  const kitWord = text.match(/\bkit\s*(?:com|de)?\s*(\d+)/i);
+  // "KIT 2 UNIDADES": a palavra "unidades" vai junto com o kit (não sobra na variação).
+  const kitWord = text.match(/\bkit\s*(?:com|de)?\s*(\d+)(?:\s*(?:UNIDADE ?S|UNIDADES?|UNID\.?|UN|PE[ÇC]AS?|PCS?|PARES?)\b)?/i);
   if (kitWord) {
     // "KIT 3 Calcinhas": tira "KIT 3" e deixa a palavra da peça.
     return { kit: Number(kitWord[1]), text: kitWord[0], keep: " " };
@@ -139,7 +140,10 @@ export function variationParts(variation: string | null | undefined): VariationP
     rest = rest.replace(/tamanho\s+[úu]nico/i, " ");
   }
   rest = rest
+    // Numeração "38/40" fica junta; o resto da pontuação sai.
+    .replace(/(\d+)\s*\/\s*(\d+)/g, "$1§$2")
     .replace(/[(),\-–/|]+/g, " ")
+    .replace(/§/g, "/")
     .replace(/\s+/g, " ")
     .trim();
   // "SORTIDO" → "Sortido" (mais fácil de ler).

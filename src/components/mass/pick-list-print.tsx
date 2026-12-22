@@ -219,22 +219,22 @@ function KitLine({ kit, cont }: { kit: number; cont?: boolean }) {
 function RowLine({ r }: { r: PickRowT }) {
   const v = variationParts(r.variation);
   return (
-    <div className="flex items-center gap-[2mm] border-b-[0.2mm] border-neutral-400 py-[0.35mm]">
+    <div className="flex items-center gap-[2mm] border-b-[0.2mm] border-neutral-400 py-[0.6mm]">
       <span className="block size-[4.5mm] shrink-0 border-[0.35mm] border-black" aria-hidden />
       <span className="block min-w-[12mm] shrink-0 border-[0.4mm] border-black px-[1mm] text-center text-[12pt] leading-[1.25] font-bold">
         {v.size ?? "—"}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
-        <span className="block text-[7pt] leading-[1.15] [overflow-wrap:anywhere]">{r.sku ?? ""}</span>
+        <span className="block truncate text-[6.5pt] leading-[1.15]">{r.sku ?? ""}</span>
       </span>
       {rowPieces(r) !== r.units && (
         // Peças soltas (unidades × kit), grande para a equipe ver de longe.
-        <span className="shrink-0 border-[0.4mm] border-black px-[1.5mm] py-[0.3mm] text-[12pt] leading-tight font-bold whitespace-nowrap tabular-nums">
+        <span className="w-[27mm] shrink-0 border-[0.4mm] border-black py-[0.3mm] text-center text-[12pt] leading-tight font-bold whitespace-nowrap tabular-nums">
           = {formatNumber(rowPieces(r))} peças
         </span>
       )}
-      <span className="w-[16mm] shrink-0 text-right text-[18pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</span>
+      <span className="w-[13mm] shrink-0 text-right text-[18pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</span>
     </div>
   );
 }
@@ -323,7 +323,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
       @page { size: 150mm 100mm; margin: 0; }
       html, body { background: #fff !important; margin: 0; }
       * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .sheet { width: 150mm; height: 100mm; padding: 4mm; overflow: hidden; break-after: page; background: #fff; box-shadow: 0 0 0 1px #ccc; }
+      .sheet { width: 150mm; height: 100mm; padding: 5mm 6mm; overflow: hidden; break-after: page; background: #fff; box-shadow: 0 0 0 1px #ccc; }
       .sheet:last-child { break-after: auto; }
       @media print { .sheet { box-shadow: none; } }
       /* Celular: só para ver na tela, a etiqueta encolhe para caber. */
@@ -334,7 +334,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
   if (!sheets) {
     // Primeiro mede (fora da tela) a altura de cada parte; depois monta as etiquetas.
     return (
-      <div ref={measure} className="absolute top-0 left-[-9999px] w-[150mm] p-[4mm] text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+      <div ref={measure} className="absolute top-0 left-[-9999px] w-[150mm] px-[6mm] py-[5mm] text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
         {style}
         <div data-m="meta" className="pb-[0.6mm] text-[7.5pt]">
           Lista de separação
@@ -368,7 +368,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
         <section key={`${sh.product.title}-${sh.part}`} className="sheet flex flex-col">
           <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
             <span className="truncate">
-              Lista de separação · {name} · {all ? "todos os pedidos" : "a imprimir"}
+              Separação · {name} · {all ? "todos" : "a imprimir"}
             </span>
             <span className="shrink-0 font-bold">
               Produto {sh.productIndex + 1} de {list.products.length} · Etiqueta {sh.part} de {sh.parts}
