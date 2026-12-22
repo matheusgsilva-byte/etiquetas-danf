@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
-import { buildPickList, rowPieces, sizeTotals } from "@/lib/picking";
+import { buildPickList, rowPieces } from "@/lib/picking";
 import { variationParts } from "@/lib/size-order";
 import type { BatchDetail } from "../unify/types";
 
@@ -237,24 +237,6 @@ function RowLine({ r }: { r: PickRowT }) {
   );
 }
 
-/** Total de peças de cada tamanho, já somando os kits (vai embaixo, na última etiqueta do produto). */
-function SizeSummary({ p }: { p: PickProductT }) {
-  const totals = sizeTotals(p.rows);
-  return (
-    <div className="border-[0.5mm] border-black px-[1.5mm] py-[0.8mm]">
-      <div className="text-[7.5pt] font-bold">TOTAL DE PEÇAS POR TAMANHO (já somado)</div>
-      <div className="mt-[0.5mm] flex flex-wrap gap-x-[4mm] gap-y-[0.5mm]">
-        {totals.map((t) => (
-          <span key={t.size} className="whitespace-nowrap">
-            <span className="text-[11pt] font-bold">{t.size}</span>
-            <span className="text-[9pt]"> = </span>
-            <span className="text-[13pt] font-bold tabular-nums">{formatNumber(t.pieces)}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Aviso no pé da etiqueta: lista completa, continua ou fim do produto. */
 function StatusBox({ part, parts }: { part: number; parts: number }) {
@@ -297,7 +279,7 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
     list.products.forEach((p, pi) => {
       const headH = h(`[data-m='head-${pi}']`);
       const availCont = pageH - base - headH - contStatus; // etiqueta que continua
-      const availEnd = pageH - base - headH - endStatus - h(`[data-m='sum-${pi}']`); // última, com a soma
+      const availEnd = pageH - base - headH - endStatus; // última etiqueta do produto
       const lines = linesOf(p);
       const lineH = (line: Line) => (line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`));
       const total = lines.reduce((a, l) => a + lineH(l), 0);
@@ -386,9 +368,6 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
             <div data-m={`head-${pi}`}>
               <SheetHeader p={p} i={pi} total={list.products.length} cont />
             </div>
-            <div data-m={`sum-${pi}`} className="pb-[1.5mm]">
-              <SizeSummary p={p} />
-            </div>
             {p.rows.map((r) => (
               <div key={r.key} data-m={`row-${r.key}`}>
                 <RowLine r={r} />
@@ -417,11 +396,6 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
           {sh.continuedKit != null && <KitLine kit={sh.continuedKit} cont />}
           {sh.lines.map((l) => (l.kind === "kit" ? <KitLine key={l.key} kit={l.kit} /> : <RowLine key={l.key} r={l.row} />))}
           <div className="mt-auto pt-[1.5mm]">
-            {sh.part === sh.parts && (
-              <div className="mb-[1.5mm]">
-                <SizeSummary p={sh.product} />
-              </div>
-            )}
             <div className="flex items-center justify-between gap-3 text-[7pt] text-neutral-600">
               <span>
                 LabelHub · {when} · Separado por: ______________
