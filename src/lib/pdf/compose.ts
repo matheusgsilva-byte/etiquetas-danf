@@ -20,6 +20,8 @@ export interface LabelEntry {
   cropBox: Box;
   contentBox: Box | null;
   rotation: number;
+  /** Marca do marketplace (ex.: "SHOPEE") carimbada embaixo da página. */
+  badge?: string;
 }
 
 export interface SeparatorEntry {
@@ -301,6 +303,22 @@ export async function composeDocument(entries: ComposeEntry[], options: ComposeO
     }
     done += list.length;
     if (options.onProgress) await options.onProgress(done, total);
+  }
+
+  // Marca do marketplace: faixa preta com o nome, embaixo e centralizada.
+  for (const t of tasks) {
+    if (!t.entry.badge) continue;
+    const page = out.getPage(t.pageIndex);
+    const area = t.cell ?? { x: 0, y: 0, width: page.getSize().width, height: page.getSize().height };
+    const text = winAnsi(t.entry.badge);
+    let size = 15;
+    while (size > 8 && bold.widthOfTextAtSize(text, size) > area.width * 0.6) size -= 0.5;
+    const w = bold.widthOfTextAtSize(text, size) + 18;
+    const h = size + 10;
+    const x = area.x + (area.width - w) / 2;
+    const y = area.y + 22; // acima do "N/T" do canto
+    page.drawRectangle({ x, y, width: w, height: h, color: rgb(0, 0, 0) });
+    page.drawText(text, { x: x + 9, y: y + 5 + size * 0.12, size, font: bold, color: rgb(1, 1, 1) });
   }
 
   if (out.getPageCount() === 0) throw new Error("Nenhuma página foi gerada.");

@@ -20,6 +20,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { composeToFile } from "../../lib/pdf/chunked";
+import { massMarketplace } from "../../lib/mass-marketplace";
 import type { ComposeEntry, LabelEntry } from "../../lib/pdf/compose";
 import type { Box } from "../../lib/pdf/layout";
 import { loadPdfForProcessing } from "../../lib/pdf/load";
@@ -77,8 +78,11 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
       flat ? settings.sort : "CUSTOM",
     );
 
+    // PDF unificado da impressão em massa (só DANFE/declaração): marca do marketplace escolhido.
+    const badge = job.batch.kind === "MASS" && settings.docFilter === "DOC" ? massMarketplace(job.batch.marketplace)?.mark : undefined;
     const toEntry = (l: (typeof ordered)[number]): LabelEntry => ({
       kind: "label",
+      badge: badge && l.docType !== "LABEL" ? badge : undefined,
       ref: `${l.file.originalName} (pág. ${l.pageIndex + 1})`,
       sourceId: l.fileId,
       pageIndex: l.pageIndex,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { api } from "@/lib/client/api";
+import { massMarketplace } from "@/lib/mass-marketplace";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { cx } from "../ui";
 
@@ -11,6 +12,7 @@ type Item = {
   id: string;
   name: string;
   title: string | null;
+  marketplace: string | null;
   status: string;
   updatedAt: string;
   files: number;
@@ -42,8 +44,11 @@ export function MassList() {
               <span className="pointer-events-none relative flex items-start justify-between gap-4">
                 <span className="min-w-0 flex-1">
                   {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
-                  <span className="block truncate text-xs text-ink-faint">
-                    {b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
+                    {massMarketplace(b.marketplace) && (
+                      <span className="shrink-0 rounded bg-ink px-1.5 py-px text-[11px] font-semibold text-paper">{massMarketplace(b.marketplace)!.name}</span>
+                    )}
+                    <span className="truncate">{b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}</span>
                   </span>
                   <TitleEdit item={b} onSaved={(title) => setItems((xs) => xs?.map((x) => (x.id === b.id ? { ...x, title } : x)) ?? xs)} />
                 </span>

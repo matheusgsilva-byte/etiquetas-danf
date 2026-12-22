@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
+import { massMarketplace } from "@/lib/mass-marketplace";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { buildPickList, rowPieces } from "@/lib/picking";
 import { variationParts } from "@/lib/size-order";
@@ -28,7 +29,7 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
   if (!data || !list) return <p className="p-8 text-sm">Carregando a lista…</p>;
 
   if (format === "10x15") return <PickLabels name={data.batch.name} list={list} />;
-  if (format === "lista") return <PickSheets name={data.batch.name} list={list} all={all} />;
+  if (format === "lista") return <PickSheets name={data.batch.name} list={list} all={all} mark={massMarketplace(data.batch.marketplace)?.mark} />;
 
   return (
     <div className="pick-sheet mx-auto max-w-[800px] bg-white p-8 text-[13px] text-black print:p-0">
@@ -262,7 +263,7 @@ function StatusBox({ part, parts }: { part: number; parts: number }) {
  * etiqueta e, quando o produto não cabe numa só, divide e avisa: "Etiqueta 1 de 2",
  * "CONTINUA NA PRÓXIMA ETIQUETA", "CONTINUAÇÃO" e "FIM DO PRODUTO".
  */
-function PickSheets({ name, list, all }: { name: string; list: PickList; all: boolean }) {
+function PickSheets({ name, list, all, mark }: { name: string; list: PickList; all: boolean; mark?: string }) {
   const when = formatDateTime(new Date().toISOString());
   const measure = useRef<HTMLDivElement>(null);
   const [sheets, setSheets] = useState<Sheet[] | null>(null);
@@ -336,7 +337,8 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
     return (
       <div ref={measure} className="absolute top-0 left-[-9999px] w-[150mm] px-[6mm] py-[5mm] text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
         {style}
-        <div data-m="meta" className="pb-[0.6mm] text-[7.5pt]">
+        <div data-m="meta" className="flex items-center pb-[0.6mm] text-[7.5pt]">
+          {mark && <MarketMark mark={mark} />}
           Lista de separação
         </div>
         <div data-m="foot" className="flex items-center pt-[1.5mm] text-[7pt]">
@@ -366,9 +368,12 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
       {style}
       {sheets.map((sh, n) => (
         <section key={`${sh.product.title}-${sh.part}`} className="sheet flex flex-col">
-          <div className="flex items-end justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
-            <span className="truncate">
+          <div className="flex items-center justify-between gap-3 pb-[0.6mm] text-[7.5pt]">
+            <span className="flex min-w-0 items-center gap-[1.5mm]">
+              {mark && <MarketMark mark={mark} />}
+              <span className="truncate">
               Separação · {name} · {all ? "todos" : "a imprimir"}
+              </span>
             </span>
             <span className="shrink-0 font-bold">
               Produto {sh.productIndex + 1} de {list.products.length} · Etiqueta {sh.part} de {sh.parts}
@@ -392,4 +397,9 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
       ))}
     </div>
   );
+}
+
+/** Marca do marketplace da impressão (preto, para a térmica). */
+function MarketMark({ mark }: { mark: string }) {
+  return <span className="shrink-0 bg-black px-[1.5mm] py-[0.3mm] text-[9pt] leading-tight font-bold tracking-wide text-white">{mark}</span>;
 }

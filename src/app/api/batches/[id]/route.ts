@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MASS_MARKETPLACE_IDS } from "@/lib/mass-marketplace";
 import { ApiError, json, parseBody, requireSession, route, type IdParams } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { recomputeDuplicates } from "@/lib/batch-service";
@@ -48,6 +49,8 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   /** Título livre; vazio ou null tira o título. */
   title: z.string().trim().max(80).nullable().optional(),
+  /** Marketplace da impressão em massa; null tira. */
+  marketplace: z.enum(MASS_MARKETPLACE_IDS).nullable().optional(),
   settings: outputSettingsSchema.partial().optional(),
 });
 
@@ -61,6 +64,7 @@ export const PATCH = route(async (req, { params }: IdParams) => {
     data: {
       name: body.name,
       title: body.title === undefined ? undefined : body.title || null,
+      marketplace: body.marketplace,
       settings: body.settings ? normalizeSettings({ ...normalizeSettings(batch.settings), ...body.settings }) : undefined,
     },
   });

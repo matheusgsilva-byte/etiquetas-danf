@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Pencil, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronRight, ClipboardList, Download, Eye, Layers, Lock, PackageOpen, Pencil, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, uploadWithProgress } from "@/lib/client/api";
 import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { buildPickList, rowPieces, sizeTotals, type MachineRule } from "@/lib/picking";
 import { fixBrokenWords } from "@/lib/pdf/sku";
+import { MASS_MARKETPLACES } from "@/lib/mass-marketplace";
 import { compareVariations, variationParts, withKit } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
@@ -911,6 +912,57 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
   );
 }
 
+/** De qual marketplace é esta impressão: vai como marca nos DANFEs do unificado e na lista de separação. */
+function MarketplacePicker({ batchId, value, disabled, onSaved }: { batchId: string; value: string | null; disabled: boolean; onSaved: () => void }) {
+  const toast = useToast();
+  const [current, setCurrent] = useState(value);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setCurrent(value), [value]);
+  async function pick(id: string) {
+    const next = current === id ? null : id; // clicar de novo tira
+    setCurrent(next);
+    setSaving(true);
+    try {
+      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { marketplace: next } });
+      onSaved();
+    } catch (err) {
+      setCurrent(value);
+      toast((err as Error).message, "danger");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <span className="text-sm text-ink-soft">Marketplace:</span>
+      <div role="radiogroup" aria-label="Marketplace da impressão" className="flex flex-wrap gap-1.5">
+        {MASS_MARKETPLACES.map((m) => {
+          const on = current === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled || saving}
+              onClick={() => pick(m.id)}
+              title={on ? "Clique de novo para tirar" : `Marcar como ${m.name}`}
+              className={cx(
+                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors disabled:opacity-60",
+                on ? "border-ink bg-ink text-paper" : "border-line bg-raised text-ink-soft hover:border-action/60 hover:text-ink",
+              )}
+            >
+              {on && <Check className="size-3.5" aria-hidden />}
+              {m.name}
+            </button>
+          );
+        })}
+      </div>
+      {!current && <span className="text-xs text-ink-faint">nenhum escolhido</span>}
+    </div>
+  );
+}
+
 /** Título da impressão: a equipe dá um nome (ex.: "Black Friday"); a data e a hora continuam. */
 function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: string; title: string | null; onSaved: () => void }) {
   const toast = useToast();
@@ -1482,6 +1534,9 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
             />
           ) : (
             <h1 className="text-2xl font-semibold sm:text-[28px]">Impressão em massa</h1>
+          )}
+          {data && batchId && (
+            <MarketplacePicker batchId={batchId} value={data.batch.marketplace ?? null} disabled={!!locked} onSaved={() => load(batchId)} />
           )}
           <p className="mt-1 max-w-2xl text-ink-soft">
             Pedidos iguais (mesmo produto, tamanho e quantidade) viram um lote. Imprima lote por lote na etiqueta 10 × 15 e passe na máquina de

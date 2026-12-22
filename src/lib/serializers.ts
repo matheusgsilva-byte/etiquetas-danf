@@ -96,6 +96,7 @@ export function serializeBatch(b: Batch) {
     id: b.id,
     name: b.name,
     title: b.title,
+    marketplace: b.marketplace,
     kind: b.kind === "MASS" ? ("MASS" as const) : ("UNIFY" as const),
     status: b.status,
     settings: normalizeSettings(b.settings),

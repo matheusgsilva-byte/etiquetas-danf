@@ -161,6 +161,8 @@ model Batch {
   name          String
   /// Título dado pela equipe (ex.: "Black Friday"); o nome com data e hora continua.
   title         String?
+  /// Marketplace escolhido para a impressão em massa (mercado_livre, shopee, tiktok_shop).
+  marketplace   String?
   /// UNIFY: unificador de etiquetas; MASS: impressão em massa (máquina de embalar).
   kind          String       @default("UNIFY")
   status        BatchStatus  @default(DRAFT)
