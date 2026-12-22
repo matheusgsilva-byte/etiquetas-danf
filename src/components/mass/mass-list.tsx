@@ -46,7 +46,12 @@ export function MassList() {
                   {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
                   <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
                     {massMarketplace(b.marketplace) && (
-                      <span className="shrink-0 rounded bg-ink px-1.5 py-px text-[11px] font-semibold text-paper">{massMarketplace(b.marketplace)!.name}</span>
+                      <span
+                        className="shrink-0 rounded px-1.5 py-px text-[11px] font-semibold"
+                        style={{ backgroundColor: massMarketplace(b.marketplace)!.bg, color: massMarketplace(b.marketplace)!.fg }}
+                      >
+                        {massMarketplace(b.marketplace)!.name}
+                      </span>
                     )}
                     <span className="truncate">{b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}</span>
                   </span>

@@ -3,9 +3,10 @@
  * marca nos DANFEs do PDF unificado e no topo da lista de separação.
  */
 export const MASS_MARKETPLACES = [
-  { id: "mercado_livre", name: "Mercado Livre", mark: "MERCADO LIVRE" },
-  { id: "shopee", name: "Shopee", mark: "SHOPEE" },
-  { id: "tiktok_shop", name: "TikTok Shop", mark: "TIKTOK SHOP" },
+  // Cor de cada marketplace (só na tela; na térmica tudo sai em preto).
+  { id: "mercado_livre", name: "Mercado Livre", mark: "MERCADO LIVRE", bg: "#FFE600", fg: "#2D3277" },
+  { id: "shopee", name: "Shopee", mark: "SHOPEE", bg: "#EE4D2D", fg: "#FFFFFF" },
+  { id: "tiktok_shop", name: "TikTok Shop", mark: "TIKTOK SHOP", bg: "#000000", fg: "#FFFFFF" },
 ] as const;
 
 export type MassMarketplaceId = (typeof MASS_MARKETPLACES)[number]["id"];

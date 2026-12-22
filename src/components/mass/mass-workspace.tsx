@@ -947,12 +947,17 @@ function MarketplacePicker({ batchId, value, disabled, onSaved }: { batchId: str
               disabled={disabled || saving}
               onClick={() => pick(m.id)}
               title={on ? "Clique de novo para tirar" : `Marcar como ${m.name}`}
+              style={on ? { backgroundColor: m.bg, color: m.fg, borderColor: m.bg === "#000000" ? "#555" : m.bg } : undefined}
               className={cx(
-                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors disabled:opacity-60",
-                on ? "border-ink bg-ink text-paper" : "border-line bg-raised text-ink-soft hover:border-action/60 hover:text-ink",
+                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition-colors disabled:opacity-60",
+                !on && "border-line bg-raised text-ink-soft hover:border-action/60 hover:text-ink",
               )}
             >
-              {on && <Check className="size-3.5" aria-hidden />}
+              {on ? (
+                <Check className="size-3.5" aria-hidden />
+              ) : (
+                <span className="size-2.5 rounded-full ring-1 ring-black/15 dark:ring-white/50" style={{ backgroundColor: m.bg }} aria-hidden />
+              )}
               {m.name}
             </button>
           );
