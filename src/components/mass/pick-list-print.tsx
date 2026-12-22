@@ -228,11 +228,13 @@ function RowLine({ r }: { r: PickRowT }) {
         <span className="block text-[10pt] leading-[1.1] font-bold">{v.age ?? (v.rest || r.variation || "Sem variação")}</span>
         <span className="block text-[7pt] leading-[1.15] [overflow-wrap:anywhere]">{r.sku ?? ""}</span>
       </span>
-      <span className="w-[19mm] shrink-0 text-right text-[8.5pt] whitespace-nowrap">{plural(r.orders, "pedido", "pedidos")}</span>
-      <span className="w-[18mm] shrink-0 text-right leading-none">
-        <span className="block text-[17pt] font-bold tabular-nums">{formatNumber(r.units)}</span>
-        {rowPieces(r) !== r.units && <span className="block text-[7.5pt] font-bold tabular-nums">= {formatNumber(rowPieces(r))} peças</span>}
-      </span>
+      {rowPieces(r) !== r.units && (
+        // Peças soltas (unidades × kit), grande para a equipe ver de longe.
+        <span className="shrink-0 border-[0.4mm] border-black px-[1.5mm] py-[0.3mm] text-[12pt] leading-tight font-bold whitespace-nowrap tabular-nums">
+          = {formatNumber(rowPieces(r))} peças
+        </span>
+      )}
+      <span className="w-[16mm] shrink-0 text-right text-[18pt] leading-none font-bold tabular-nums">{formatNumber(r.units)}</span>
     </div>
   );
 }
