@@ -258,22 +258,18 @@ function SizeSummary({ p }: { p: PickProductT }) {
 
 /** Aviso no pé da etiqueta: lista completa, continua ou fim do produto. */
 function StatusBox({ part, parts }: { part: number; parts: number }) {
-  const text =
-    parts === 1
-      ? "✓ LISTA COMPLETA NESTA ETIQUETA"
-      : part < parts
-        ? `CONTINUA NA PRÓXIMA ETIQUETA →  (${part} de ${parts})`
-        : `✓ FIM DO PRODUTO  (${part} de ${parts})`;
+  // Pequeno, no canto: só para saber se a lista continua ou terminou.
+  const text = parts === 1 ? "Lista completa ✓" : part < parts ? `Continua → ${part} de ${parts}` : `Fim do produto ✓ ${part} de ${parts}`;
   return (
-    <div
+    <span
       className={
         part < parts
-          ? "border-[0.8mm] border-double border-black px-[2mm] py-[0.8mm] text-center text-[10.5pt] font-bold"
-          : "border-[0.4mm] border-black px-[2mm] py-[0.6mm] text-center text-[9pt] font-bold"
+          ? "border-[0.35mm] border-black px-[1.2mm] py-[0.2mm] text-[8pt] font-bold whitespace-nowrap"
+          : "text-[8pt] font-bold whitespace-nowrap"
       }
     >
       {text}
-    </div>
+    </span>
   );
 }
 
@@ -293,8 +289,9 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
     const h = (sel: string) => (root.querySelector(sel) as HTMLElement | null)?.getBoundingClientRect().height ?? 0;
     const pageH = (100 - 8) * MM; // etiqueta menos o respiro de 4 mm em cima e embaixo
     const base = h("[data-m='meta']") + h("[data-m='foot']") + 2;
-    const contStatus = h("[data-m='status']"); // "CONTINUA NA PRÓXIMA ETIQUETA" (borda dupla, maior)
-    const endStatus = h("[data-m='status-end']"); // "LISTA COMPLETA" / "FIM DO PRODUTO"
+    // O aviso (continua / fim) fica no rodapé, já medido em "foot".
+    const contStatus = 0;
+    const endStatus = 0;
     const kitH = h("[data-m='kit']");
     const out: Sheet[] = [];
     list.products.forEach((p, pi) => {
@@ -378,14 +375,8 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
         <div data-m="meta" className="pb-[0.6mm] text-[7.5pt]">
           Lista de separação
         </div>
-        <div data-m="status" className="pt-[1.5mm]">
-          <StatusBox part={1} parts={2} />
-        </div>
-        <div data-m="status-end" className="pt-[1.5mm]">
-          <StatusBox part={1} parts={1} />
-        </div>
-        <div data-m="foot" className="pt-[1mm] text-[7pt]">
-          LabelHub
+        <div data-m="foot" className="flex items-center pt-[1.5mm] text-[7pt]">
+          LabelHub <StatusBox part={1} parts={2} />
         </div>
         <div data-m="kit">
           <KitLine kit={3} cont />
@@ -431,13 +422,13 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
                 <SizeSummary p={sh.product} />
               </div>
             )}
-            <StatusBox part={sh.part} parts={sh.parts} />
-            <div className="flex justify-between pt-[1mm] text-[7pt] text-neutral-600">
+            <div className="flex items-center justify-between gap-3 text-[7pt] text-neutral-600">
               <span>
                 LabelHub · {when} · Separado por: ______________
               </span>
-              <span className="tabular-nums">
-                {n + 1}/{sheets.length}
+              <span className="flex items-center gap-[2mm] text-black tabular-nums">
+                <StatusBox part={sh.part} parts={sh.parts} />
+                <span className="text-neutral-600">{n + 1}/{sheets.length}</span>
               </span>
             </div>
           </div>
