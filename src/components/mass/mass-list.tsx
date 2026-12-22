@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { Badge } from "../ui";
+import { cx } from "../ui";
 
 type Item = {
   id: string;
@@ -37,31 +37,48 @@ export function MassList() {
           <li key={b.id}>
             <Link
               href={`/massa/${b.id}`}
-              className="glass flex items-center justify-between gap-4 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60"
+              className="glass flex h-full flex-col gap-3 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60"
             >
-              <span className="min-w-0">
-                {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
-                <span className="block truncate text-xs text-ink-faint">{b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}</span>
-                <span className="block truncate font-medium">{b.title ?? (b.name.replace(/^Impressão em massa\s*/i, "") || b.name)}</span>
-                <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
+              <span className="flex items-start justify-between gap-4">
+                <span className="min-w-0">
+                  {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
+                  <span className="block truncate text-xs text-ink-faint">
+                    {b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}
+                  </span>
+                  <span className="block truncate font-semibold">{b.title ?? (b.name.replace(/^Impressão em massa\s*/i, "") || b.name)}</span>
+                </span>
+                <span className="shrink-0 text-right leading-none">
+                  <span className="figure block text-2xl font-semibold tabular-nums">{formatNumber(b.orders)}</span>
+                  <span className="mt-1 block text-xs text-ink-faint">{b.orders === 1 ? "pedido" : "pedidos"}</span>
+                </span>
               </span>
-              <span className="text-right">
-                <span className="figure block text-2xl font-semibold">{formatNumber(b.orders)}</span>
-                <span className="block text-xs text-ink-faint">{b.orders === 1 ? "pedido" : "pedidos"}</span>
-                {b.status === "GENERATING" ? (
-                  <Badge tone="info">Gerando</Badge>
-                ) : b.orders && b.printedOrders >= b.orders ? (
-                  <Badge tone="ok">Toda impressa</Badge>
-                ) : (
-                  <Badge tone={b.printedOrders ? "warn" : "neutral"}>
-                    {b.printedOrders ? `${Math.round((b.printedOrders / Math.max(1, b.orders)) * 100)}% impressa` : "Não impressa"}
-                  </Badge>
-                )}
-              </span>
+              <Progress b={b} />
+              <span className="text-xs text-ink-faint">Atualizada em {formatDateTime(b.updatedAt)}</span>
             </Link>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Barra do quanto já foi impresso (em pedidos), com o percentual. */
+function Progress({ b }: { b: Item }) {
+  const pct = b.orders ? Math.min(100, Math.round((b.printedOrders / b.orders) * 100)) : 0;
+  const done = b.orders > 0 && b.printedOrders >= b.orders;
+  const label =
+    b.status === "GENERATING" ? "Gerando PDF…" : done ? "Toda impressa" : b.printedOrders ? `${pct}% impressa` : "Não impressa";
+  return (
+    <span className="block">
+      <span className="flex items-baseline justify-between gap-3 text-xs">
+        <span className={cx("font-semibold", done ? "text-ok" : b.printedOrders ? "text-ink" : "text-ink-faint")}>{label}</span>
+        <span className="text-ink-faint tabular-nums">
+          {formatNumber(b.printedOrders)} de {formatNumber(b.orders)}
+        </span>
+      </span>
+      <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-line" aria-hidden>
+        <span className={cx("block h-full rounded-full", done ? "bg-ok" : "bg-action")} style={{ width: `${pct}%` }} />
+      </span>
+    </span>
   );
 }
