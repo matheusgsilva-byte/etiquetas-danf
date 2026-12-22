@@ -8,7 +8,7 @@ import { formatDateTime, formatNumber, plural } from "@/lib/format";
 import { compact, countOrders, groupLots, matchesDocFilter, MIXED_LOT, pendingOrdersOnly, type DocFilter } from "@/lib/lots";
 import { buildPickList, rowPieces, sizeTotals, type MachineRule } from "@/lib/picking";
 import { fixBrokenWords } from "@/lib/pdf/sku";
-import { compareVariations, variationParts } from "@/lib/size-order";
+import { compareVariations, variationParts, withKit } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
 import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
@@ -1171,6 +1171,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   };
 
   // ------------------------------------------------------------------ lotes
+  // Kit que só aparece no SKU/título ("Kit 5 Cueca…") entra na variação mostrada.
+  const kitted = (l: LabelDto): LabelDto => ({ ...l, variation: withKit(l.variation, l.sku, l.description) });
   const lots: LotView[] = useMemo(() => {
     const printed = orderPrintedMap(labels.filter((l) => !l.excluded));
     return groupLots(labels.filter((l) => !l.excluded)).map((g) => ({
@@ -1180,7 +1182,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         hasLabel: g.labels.some((l) => l.docType === "LABEL"),
         hasDoc: g.labels.some((l) => l.docType !== "LABEL"),
         // Produto, tamanho e quantidade vêm do DANFE/declaração quando houver.
-        first: g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0],
+        first: kitted(g.labels.find((l) => l.docType !== "LABEL") ?? g.labels[0]),
         mixed: g.key === MIXED_LOT,
         stores: [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))],
         ...printedInfo(g.labels, printed),

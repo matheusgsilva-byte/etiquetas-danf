@@ -5,7 +5,7 @@
  */
 import { compact, groupLots, MIXED_LOT, variationId as varId, type LotLabel } from "./lots";
 import { fixBrokenWords } from "./pdf/sku";
-import { compareVariations, sizeKey, variationParts } from "./size-order";
+import { compareVariations, sizeKey, variationParts, withKit } from "./size-order";
 
 const clean = (s: string | null) => (s ? fixBrokenWords(s.replace(/\s+/g, " ").trim()) : s);
 
@@ -97,7 +97,9 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
     const stores = [...new Set(g.labels.map((l) => l.store).filter((s): s is string => !!s))];
     // Mesmo produto e mesma variação = mesma peça na prateleira: vira uma linha só,
     // mesmo que alguns pedidos tenham levado 2 ou mais (as unidades somam certo).
-    const variationId = varId(clean(first.variation) ?? "");
+    // Kit que só aparece no SKU/título ("Kit 5 Cueca…") entra na variação.
+    const variation = clean(withKit(first.variation, first.sku, first.description));
+    const variationId = varId(variation ?? "");
     const same = p.rows.find((r) => varId(r.variation ?? "") === variationId);
     if (same) {
       if (orders > same.orders) same.sku = first.sku;
@@ -107,7 +109,7 @@ export function buildPickList(labels: PickLabel[], rule: MachineRule, opts: { pe
       same.quantity = null;
       same.stores = [...new Set([...same.stores, ...stores])];
     } else {
-      p.rows.push({ key: g.key, variation: clean(first.variation), sku: first.sku, quantity: first.quantity, orders, units, stores });
+      p.rows.push({ key: g.key, variation, sku: first.sku, quantity: first.quantity, orders, units, stores });
     }
     p.orders += orders;
     p.units += units;

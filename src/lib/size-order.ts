@@ -142,3 +142,32 @@ export function variationParts(variation: string | null | undefined): VariationP
   if (rest && rest === rest.toUpperCase()) rest = rest.charAt(0) + rest.slice(1).toLowerCase();
   return { kit, size, age, rest };
 }
+
+/**
+ * Quando a variação não diz o kit ("P - 2 A 4 ANOS"), tenta achar no SKU
+ * ("S-KIT 5 CUECA…-5-P-DETHALIE") ou no título ("Kit 5 Cueca…") e coloca
+ * "KIT 5" na frente, para a lista agrupar e contar as peças certo.
+ */
+export function withKit(
+  variation: string | null | undefined,
+  sku: string | null | undefined,
+  title: string | null | undefined,
+): string | null {
+  const v = variation ?? null;
+  if (matchKit(fold(v ?? ""))) return v;
+  const s = fold(sku ?? "").trim();
+  const t = fold(title ?? "");
+  const saysKit = /\bKIT/.test(s) || /\bKIT\b/.test(t);
+  if (!saysKit) return v;
+  // SKU "PRODUTO-5-P-LOJA": o número é a 3ª parte de trás para frente.
+  const parts = s.split("-").map((p) => p.trim());
+  let kit: number | null = null;
+  if (parts.length >= 4 && /^\d{1,2}$/.test(parts[parts.length - 3])) kit = Number(parts[parts.length - 3]);
+  if (kit == null) {
+    // Título com um kit só ("Kit 5 Cueca"); "Kit 1 ou 2", "Kit 2, 4 ou 6" não dizem qual.
+    const m = t.match(/\bKIT\s*(?:COM|DE)?\s*(\d{1,2})\b(?!\s*(?:,|OU|E|\/)\s*\d)/);
+    if (m) kit = Number(m[1]);
+  }
+  if (kit == null || kit < 2 || kit > 30) return v;
+  return `KIT ${kit} ${v ?? ""}`.trim();
+}
