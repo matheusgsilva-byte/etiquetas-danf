@@ -209,7 +209,7 @@ function SheetHeader({ p, i, total, cont }: { p: PickProductT; i: number; total:
 
 function KitLine({ kit, cont }: { kit: number; cont?: boolean }) {
   return (
-    <div className="border-b-[0.3mm] border-black pt-[1.2mm] pb-[0.3mm] text-[10pt] font-bold">
+    <div className="border-b-[0.4mm] border-black pt-[1.5mm] pb-[0.5mm] text-[13pt] font-bold">
       Kit com {plural(kit, "unidade", "unidades")}
       {cont && <span className="font-normal"> (continuação)</span>}
     </div>
@@ -284,52 +284,32 @@ function PickSheets({ name, list, all }: { name: string; list: PickList; all: bo
       const availEnd = pageH - base - headH - endStatus; // última etiqueta do produto
       const lines = linesOf(p);
       const lineH = (line: Line) => (line.kind === "kit" ? kitH : h(`[data-m='row-${line.key}']`));
-      const total = lines.reduce((a, l) => a + lineH(l), 0);
       const parts: { lines: Line[]; continuedKit: number | null }[] = [];
-      if (total <= availEnd) {
-        parts.push({ lines, continuedKit: null });
-      } else {
-        // Divide: enche cada etiqueta e deixa na última espaço para a soma.
-        let cur: Line[] = [];
-        let used = 0;
-        let kit: number | null = null;
-        let continuedKit: number | null = null;
-        lines.forEach((line, li) => {
-          const lh = lineH(line);
-          const rest = lines.slice(li).reduce((a, l) => a + lineH(l), 0);
-          // O que falta cabe todo aqui como última etiqueta? Então não quebra.
-          if (used + rest <= availEnd) {
-            if (line.kind === "kit") kit = line.kit;
-            cur.push(line);
-            used += lh;
-            return;
-          }
-          // Cabeçalho de kit não fica sozinho no fim: vai junto com a próxima linha.
-          const need = line.kind === "kit" && lines[li + 1] ? lh + lineH(lines[li + 1]) : lh;
-          if (cur.length && used + need > availCont) {
-            parts.push({ lines: cur, continuedKit });
+      // Cada kit começa numa etiqueta nova ("Kit com 2 unidades" separado do kit de 1).
+      const segments: { kit: Line | null; rows: Line[] }[] = [];
+      for (const line of lines) {
+        if (line.kind === "kit" || !segments.length) segments.push({ kit: line.kind === "kit" ? line : null, rows: [] });
+        if (line.kind === "row") segments[segments.length - 1].rows.push(line);
+      }
+      const avail = Math.min(availCont, availEnd);
+      for (const seg of segments) {
+        const kitNum = seg.kit?.kind === "kit" ? seg.kit.kit : null;
+        let cur: Line[] = seg.kit ? [seg.kit] : [];
+        let used = seg.kit ? kitH : 0;
+        let first = true;
+        for (const row of seg.rows) {
+          const rh = lineH(row);
+          if (cur.some((l) => l.kind === "row") && used + rh > avail) {
+            // Kit grande demais: continua na etiqueta seguinte, com "(continuação)".
+            parts.push({ lines: cur, continuedKit: first ? null : kitNum });
+            first = false;
             cur = [];
-            used = 0;
-            continuedKit = line.kind === "row" ? kit : null;
-            if (continuedKit != null) used += kitH;
+            used = kitNum != null ? kitH : 0;
           }
-          if (line.kind === "kit") kit = line.kit;
-          cur.push(line);
-          used += lh;
-        });
-        if (cur.length) parts.push({ lines: cur, continuedKit });
-        // Garantia: a última etiqueta precisa caber com a soma; senão, o fim vai para uma nova.
-        const heightOf = (pt: { lines: Line[]; continuedKit: number | null }) =>
-          pt.lines.reduce((a, l) => a + lineH(l), pt.continuedKit != null ? kitH : 0);
-        const last = parts[parts.length - 1];
-        if (heightOf(last) > availEnd && last.lines.length > 1) {
-          // Passa a última linha (e o "Kit com…" dela, se ficar sozinho) para uma etiqueta final.
-          const moved: Line[] = [last.lines.pop()!];
-          if (last.lines.length > 1 && last.lines[last.lines.length - 1].kind === "kit") moved.unshift(last.lines.pop()!);
-          let k: number | null = last.continuedKit;
-          for (const l of last.lines) if (l.kind === "kit") k = l.kit;
-          parts.push({ lines: moved, continuedKit: moved[0].kind === "row" ? k : null });
+          cur.push(row);
+          used += rh;
         }
+        parts.push({ lines: cur, continuedKit: first ? null : kitNum });
       }
       parts.forEach((pt, k) =>
         out.push({ product: p, productIndex: pi, part: k + 1, parts: parts.length, lines: pt.lines, continuedKit: pt.continuedKit }),
