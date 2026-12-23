@@ -913,25 +913,30 @@ function PickListCard({ labels, rule, batchId }: { labels: LabelDto[]; rule: Mac
 }
 
 /** De qual marketplace é esta impressão: vai como marca nos DANFEs do unificado e na lista de separação. */
-function MarketplacePicker({ batchId, value, disabled, onSaved }: { batchId: string; value: string | null; disabled: boolean; onSaved: () => void }) {
+function MarketplacePicker({
+  batchId,
+  value,
+  disabled,
+  onSaved,
+}: {
+  batchId: string;
+  value: string | null;
+  disabled: boolean;
+  onSaved: (marketplace: string | null) => void;
+}) {
   const toast = useToast();
-  const [current, setCurrent] = useState(value);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setCurrent(value), [value]);
   async function pick(id: string) {
-    const next = current === id ? null : id; // clicar de novo tira
-    setCurrent(next);
-    setSaving(true);
+    const next = value === id ? null : id; // clicar de novo tira
+    const before = value;
+    onSaved(next); // muda na hora; salva por trás
     try {
       await api(`/api/batches/${batchId}`, { method: "PATCH", json: { marketplace: next } });
-      onSaved();
     } catch (err) {
-      setCurrent(value);
+      onSaved(before);
       toast((err as Error).message, "danger");
-    } finally {
-      setSaving(false);
     }
   }
+  const current = value;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <span className="text-sm text-ink-soft">Marketplace:</span>
@@ -944,7 +949,7 @@ function MarketplacePicker({ batchId, value, disabled, onSaved }: { batchId: str
               type="button"
               role="radio"
               aria-checked={on}
-              disabled={disabled || saving}
+              disabled={disabled}
               onClick={() => pick(m.id)}
               title={on ? "Clique de novo para tirar" : `Marcar como ${m.name}`}
               style={on ? { backgroundColor: m.bg, color: m.fg, borderColor: m.bg === "#000000" ? "#555" : m.bg } : undefined}
@@ -969,7 +974,7 @@ function MarketplacePicker({ batchId, value, disabled, onSaved }: { batchId: str
 }
 
 /** Título da impressão: a equipe dá um nome (ex.: "Black Friday"); a data e a hora continuam. */
-function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: string; title: string | null; onSaved: () => void }) {
+function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: string; title: string | null; onSaved: (title: string | null) => void }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   // O campo já vem com o texto de hoje ("Impressão em massa"); a data e a hora ficam fixas.
@@ -982,9 +987,10 @@ function BatchTitle({ batchId, name, title, onSaved }: { batchId: string; name: 
     setSaving(true);
     try {
       const t = value.trim();
-      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { title: t && t !== DEFAULT ? t : null } });
+      const next = t && t !== DEFAULT ? t : null;
+      await api(`/api/batches/${batchId}`, { method: "PATCH", json: { title: next } });
       setEditing(false);
-      onSaved();
+      onSaved(next);
     } catch (err) {
       toast((err as Error).message, "danger");
     } finally {
@@ -1535,13 +1541,19 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               batchId={batchId}
               name={data.batch.name}
               title={data.batch.title ?? null}
-              onSaved={() => load(batchId)}
+              onSaved={(title) => setData((d) => (d ? { ...d, batch: { ...d.batch, title } } : d))}
             />
           ) : (
             <h1 className="text-2xl font-semibold sm:text-[28px]">Impressão em massa</h1>
           )}
           {data && batchId && (
-            <MarketplacePicker batchId={batchId} value={data.batch.marketplace ?? null} disabled={!!locked} onSaved={() => load(batchId)} />
+            <MarketplacePicker
+              batchId={batchId}
+              value={data.batch.marketplace ?? null}
+              disabled={!!locked}
+              // Só troca o campo na tela (sem recarregar todos os pedidos).
+              onSaved={(marketplace) => setData((d) => (d ? { ...d, batch: { ...d.batch, marketplace } } : d))}
+            />
           )}
           <p className="mt-1 max-w-2xl text-ink-soft">
             Pedidos iguais (mesmo produto, tamanho e quantidade) viram um lote. Imprima lote por lote na etiqueta 10 × 15 e passe na máquina de

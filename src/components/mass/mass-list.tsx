@@ -112,13 +112,15 @@ function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | nu
     const t = value.trim();
     const title = t && t !== DEFAULT_TITLE ? t : null;
     if (title === item.title) return setEditing(false);
+    // Muda na hora; salva por trás (volta o nome antigo se der erro).
+    const before = item.title;
     setSaving(true);
+    onSaved(title);
+    setEditing(false);
     try {
       await api(`/api/batches/${item.id}`, { method: "PATCH", json: { title } });
-      onSaved(title);
-      setEditing(false);
     } catch {
-      input.current?.focus();
+      onSaved(before);
     } finally {
       setSaving(false);
     }
