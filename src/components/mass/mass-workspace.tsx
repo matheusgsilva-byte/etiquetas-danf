@@ -1468,6 +1468,13 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   async function print(keys: string[], opts: { flat?: boolean; all?: boolean; pendingOnly?: boolean; docOnly?: boolean } = {}) {
     if (!batchId || !keys.length) return;
     setPrintingKeys(keys);
+    // Lote que recebeu pedidos novos depois de impresso: sai só o que falta.
+    // Se algum lote escolhido já está todo impresso, é reimpressão: sai tudo.
+    if (!opts.flat && !opts.pendingOnly) {
+      const byKey = new Map(lots.map((l) => [l.key, l]));
+      const chosen = keys.map((k) => byKey.get(k)).filter((l): l is LotView => !!l);
+      if (chosen.length && chosen.every((l) => l.printedOrders < l.orders) && chosen.some((l) => l.printedOrders > 0)) opts = { ...opts, pendingOnly: true };
+    }
     // A aba de impressão abre já no clique (senão o navegador bloqueia) e recebe o PDF quando ficar pronto.
     const tab = window.open("/imprimir", "_blank");
     try {

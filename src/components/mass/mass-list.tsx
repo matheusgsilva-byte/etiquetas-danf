@@ -111,7 +111,11 @@ function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | nu
     if (editing) input.current?.select();
   }, [editing]);
 
+  const done = useRef(false);
   async function save() {
+    // Enter e o "sair do campo" chegam juntos: salva uma vez só.
+    if (done.current) return;
+    done.current = true;
     const t = value.trim();
     const title = t && t !== DEFAULT_TITLE ? t : null;
     if (title === item.title) return setEditing(false);
@@ -144,7 +148,12 @@ function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | nu
           maxLength={80}
           disabled={saving}
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              done.current = true;
+              setEditing(false);
+            }
+          }}
           onBlur={() => !saving && void save()}
           aria-label="Nome da impressão"
           className="h-8 min-w-0 flex-1 rounded-md border border-action bg-paper px-2 text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-action/30"
@@ -155,6 +164,7 @@ function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | nu
     <button
       type="button"
       onClick={() => {
+        done.current = false;
         setValue(item.title ?? DEFAULT_TITLE);
         setEditing(true);
       }}
