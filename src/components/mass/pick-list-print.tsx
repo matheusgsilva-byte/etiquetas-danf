@@ -21,7 +21,7 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
   const list = useMemo(() => (data ? buildPickList(data.labels, rule, { pendingOnly: !all }) : null), [data, rule, all]);
   useEffect(() => {
     if (!list?.products.length) return;
-    const t = setTimeout(() => window.print(), 400);
+    const t = setTimeout(() => void document.fonts.ready.then(() => window.print()), 400);
     return () => clearTimeout(t);
   }, [list]);
 
@@ -29,7 +29,7 @@ export function PickListPrint({ batchId, all, format }: { batchId: string; all: 
   if (!data || !list) return <p className="p-8 text-sm">Carregando a lista…</p>;
 
   if (format === "10x15") return <PickLabels name={data.batch.name} list={list} />;
-  if (format === "lista") return <PickSheets name={data.batch.name} list={list} all={all} mark={massMarketplace(data.batch.marketplace)?.mark} />;
+  if (format === "lista") return <PickSheets name={data.batch.name} list={list} all={all} mark={massMarketplace(data.batch.marketplace)?.name} />;
 
   return (
     <div className="pick-sheet mx-auto max-w-[800px] bg-white p-8 text-[13px] text-black print:p-0">
@@ -321,6 +321,7 @@ function PickSheets({ name, list, all, mark }: { name: string; list: PickList; a
 
   const style = (
     <style>{`
+      @font-face { font-family: LHBadge; src: url(/fonts/Poppins-Bold.ttf) format("truetype"); font-weight: 700; font-display: block; }
       @page { size: 150mm 100mm; margin: 0; }
       html, body { background: #fff !important; margin: 0; }
       * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -399,7 +400,18 @@ function PickSheets({ name, list, all, mark }: { name: string; list: PickList; a
   );
 }
 
-/** Marca do marketplace da impressão (preto, para a térmica). */
+/** Selo do marketplace (preto, para a térmica): pílula com sacola de compras e o nome. */
 function MarketMark({ mark }: { mark: string }) {
-  return <span className="shrink-0 bg-black px-[1.5mm] py-[0.3mm] text-[9pt] leading-tight font-bold tracking-wide text-white">{mark}</span>;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-[1.2mm] rounded-full bg-black py-[0.8mm] pr-[2.6mm] pl-[2mm] text-[11pt] leading-none text-white"
+      style={{ fontFamily: "LHBadge, Arial, sans-serif", fontWeight: 700 }}
+    >
+      <svg viewBox="0 0 10 10" className="size-[3.6mm]" aria-hidden>
+        <path d="M0 3 H10 L9.2 9 Q9 10 8 10 H2 Q1 10 0.8 9 Z" fill="#fff" />
+        <path d="M3 3.2 V2.2 A2 2 0 0 1 7 2.2 V3.2" fill="none" stroke="#fff" strokeWidth="0.9" />
+      </svg>
+      {mark}
+    </span>
+  );
 }

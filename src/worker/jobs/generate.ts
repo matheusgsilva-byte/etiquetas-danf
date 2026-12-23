@@ -79,7 +79,7 @@ export async function processGenerate(jobId: string, isFinalAttempt: boolean) {
     );
 
     // PDF unificado da impressão em massa (só DANFE/declaração): marca do marketplace escolhido.
-    const badge = job.batch.kind === "MASS" && settings.docFilter === "DOC" ? massMarketplace(job.batch.marketplace)?.mark : undefined;
+    const badge = job.batch.kind === "MASS" && settings.docFilter === "DOC" ? massMarketplace(job.batch.marketplace)?.name : undefined;
     const toEntry = (l: (typeof ordered)[number]): LabelEntry => ({
       kind: "label",
       badge: badge && l.docType !== "LABEL" ? badge : undefined,

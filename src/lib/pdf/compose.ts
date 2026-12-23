@@ -6,6 +6,9 @@
  * e QR Codes não são rasterizados. No modo "Tamanho original" as páginas são
  * copiadas integralmente (`copyPages`).
  */
+import fontkit from "@pdf-lib/fontkit";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { MIN_READABLE_SCALE, MM_TO_PT, type OutputSettings } from "../output-settings";
 import { effectiveBox, pageGeometry, placeInCell, type Box } from "./layout";
@@ -305,20 +308,16 @@ export async function composeDocument(entries: ComposeEntry[], options: ComposeO
     if (options.onProgress) await options.onProgress(done, total);
   }
 
-  // Marca do marketplace: faixa preta com o nome, embaixo e centralizada.
-  for (const t of tasks) {
-    if (!t.entry.badge) continue;
-    const page = out.getPage(t.pageIndex);
-    const area = t.cell ?? { x: 0, y: 0, width: page.getSize().width, height: page.getSize().height };
-    const text = winAnsi(t.entry.badge);
-    let size = 15;
-    while (size > 8 && bold.widthOfTextAtSize(text, size) > area.width * 0.6) size -= 0.5;
-    const w = bold.widthOfTextAtSize(text, size) + 18;
-    const h = size + 10;
-    const x = area.x + (area.width - w) / 2;
-    const y = area.y + 22; // acima do "N/T" do canto
-    page.drawRectangle({ x, y, width: w, height: h, color: rgb(0, 0, 0) });
-    page.drawText(text, { x: x + 9, y: y + 5 + size * 0.12, size, font: bold, color: rgb(1, 1, 1) });
+  // Marca do marketplace: selo arredondado preto, com sacola de compras e o nome.
+  const badgeTasks = tasks.filter((t) => t.entry.badge);
+  if (badgeTasks.length) {
+    out.registerFontkit(fontkit);
+    const badgeFont = await out.embedFont(await badgeFontBytes(), { subset: true });
+    for (const t of badgeTasks) {
+      const page = out.getPage(t.pageIndex);
+      const area = t.cell ?? { x: 0, y: 0, width: page.getSize().width, height: page.getSize().height };
+      drawMarketBadge(page, badgeFont, t.entry.badge!, area);
+    }
   }
 
   if (out.getPageCount() === 0) throw new Error("Nenhuma página foi gerada.");
@@ -373,4 +372,37 @@ export async function validateOutput(bytes: Uint8Array, expected: { pageCount: n
     }
   });
   return { pageCount: count };
+}
+
+let badgeFontCache: Promise<Uint8Array> | null = null;
+/** Fonte do selo (Poppins Bold, licença OFL), lida uma vez. */
+function badgeFontBytes() {
+  badgeFontCache ??= readFile(path.join(process.cwd(), "src/lib/pdf/fonts/Poppins-Bold.ttf")).then((b) => new Uint8Array(b));
+  return badgeFontCache;
+}
+
+/** Selo do marketplace embaixo da página: pílula preta, ícone de sacola e o nome em branco. */
+function drawMarketBadge(page: PDFPage, font: PDFFont, text: string, area: Box) {
+  let size = 17;
+  const icon = () => size * 1.05;
+  const width = () => font.widthOfTextAtSize(text, size) + icon() + size * 0.5 + size * 1.6;
+  while (size > 8 && width() > area.width * 0.75) size -= 0.5;
+  const h = size * 2;
+  const w = width();
+  const x = area.x + (area.width - w) / 2;
+  const y = area.y + 20; // acima do "N/T" do canto
+  const r = h / 2;
+  // Pílula: retângulo + dois círculos nas pontas.
+  page.drawRectangle({ x: x + r, y, width: w - 2 * r, height: h, color: rgb(0, 0, 0) });
+  page.drawCircle({ x: x + r, y: y + r, size: r, color: rgb(0, 0, 0) });
+  page.drawCircle({ x: x + w - r, y: y + r, size: r, color: rgb(0, 0, 0) });
+  // Sacola: corpo arredondado embaixo e alça em arco (desenho simples, genérico).
+  const s = icon();
+  const ix = x + size * 0.8;
+  const iy = y + (h - s) / 2;
+  const bag = `M0 ${s * 0.3} H${s} L${s * 0.92} ${s * 0.9} Q${s * 0.9} ${s} ${s * 0.8} ${s} H${s * 0.2} Q${s * 0.1} ${s} ${s * 0.08} ${s * 0.9} Z`;
+  page.drawSvgPath(bag, { x: ix, y: iy + s, color: rgb(1, 1, 1) });
+  const handle = `M${s * 0.3} ${s * 0.32} V${s * 0.22} A${s * 0.2} ${s * 0.2} 0 0 1 ${s * 0.7} ${s * 0.22} V${s * 0.32}`;
+  page.drawSvgPath(handle, { x: ix, y: iy + s, borderColor: rgb(1, 1, 1), borderWidth: s * 0.09 });
+  page.drawText(text, { x: ix + s + size * 0.45, y: y + (h - size * 0.72) / 2, size, font, color: rgb(1, 1, 1) });
 }
