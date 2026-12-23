@@ -381,11 +381,10 @@ function badgeFontBytes() {
   return badgeFontCache;
 }
 
-/** Selo do marketplace embaixo da página: pílula preta, ícone de sacola e o nome em branco. */
+/** Selo do marketplace embaixo da página: pílula preta com o nome em branco. */
 function drawMarketBadge(page: PDFPage, font: PDFFont, text: string, area: Box) {
   let size = 17;
-  const icon = () => size * 1.05;
-  const width = () => font.widthOfTextAtSize(text, size) + icon() + size * 0.5 + size * 1.6;
+  const width = () => font.widthOfTextAtSize(text, size) + size * 1.8;
   while (size > 8 && width() > area.width * 0.75) size -= 0.5;
   const h = size * 2;
   const w = width();
@@ -396,13 +395,5 @@ function drawMarketBadge(page: PDFPage, font: PDFFont, text: string, area: Box) 
   page.drawRectangle({ x: x + r, y, width: w - 2 * r, height: h, color: rgb(0, 0, 0) });
   page.drawCircle({ x: x + r, y: y + r, size: r, color: rgb(0, 0, 0) });
   page.drawCircle({ x: x + w - r, y: y + r, size: r, color: rgb(0, 0, 0) });
-  // Sacola: corpo arredondado embaixo e alça em arco (desenho simples, genérico).
-  const s = icon();
-  const ix = x + size * 0.8;
-  const iy = y + (h - s) / 2;
-  const bag = `M0 ${s * 0.3} H${s} L${s * 0.92} ${s * 0.9} Q${s * 0.9} ${s} ${s * 0.8} ${s} H${s * 0.2} Q${s * 0.1} ${s} ${s * 0.08} ${s * 0.9} Z`;
-  page.drawSvgPath(bag, { x: ix, y: iy + s, color: rgb(1, 1, 1) });
-  const handle = `M${s * 0.3} ${s * 0.32} V${s * 0.22} A${s * 0.2} ${s * 0.2} 0 0 1 ${s * 0.7} ${s * 0.22} V${s * 0.32}`;
-  page.drawSvgPath(handle, { x: ix, y: iy + s, borderColor: rgb(1, 1, 1), borderWidth: s * 0.09 });
-  page.drawText(text, { x: ix + s + size * 0.45, y: y + (h - size * 0.72) / 2, size, font, color: rgb(1, 1, 1) });
+  page.drawText(text, { x: x + size * 0.9, y: y + (h - size * 0.72) / 2, size, font, color: rgb(1, 1, 1) });
 }
