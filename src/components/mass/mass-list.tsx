@@ -79,7 +79,7 @@ export function MassList() {
 
 /** Barra do quanto já foi impresso (em pedidos), com o percentual. */
 function Progress({ b }: { b: Item }) {
-  const pct = b.orders ? Math.min(100, Math.round((b.printedOrders / b.orders) * 100)) : 0;
+  const pct = b.orders ? Math.floor((b.printedOrders / b.orders) * 100) : 0;
   const done = b.orders > 0 && b.printedOrders >= b.orders;
   const label =
     b.status === "GENERATING" ? "Gerando PDF…" : done ? "Toda impressa" : b.printedOrders ? `${pct}% impressa` : "Não impressa";
