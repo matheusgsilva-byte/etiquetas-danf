@@ -38,21 +38,24 @@ export function MassList() {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {items.map((b) => (
           <li key={b.id}>
-            <div className="glass relative flex h-full flex-col gap-3 rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60">
+            <div
+              className="glass relative flex h-full flex-col gap-3 overflow-hidden rounded-xl border border-line px-5 py-4 transition-colors hover:border-action/60"
+              style={themeStyle(b.marketplace)}
+            >
               {/* O card todo abre a impressão; o título fica por cima para poder editar. */}
               <Link href={`/massa/${b.id}`} className="absolute inset-0 rounded-xl" aria-label={`Abrir ${b.title ?? b.name}`} />
               <span className="pointer-events-none relative flex items-start justify-between gap-4">
                 <span className="min-w-0 flex-1">
                   {/* Todas começam com "Impressão em massa": mostra só a data, que é o que diferencia. */}
+                  {massMarketplace(b.marketplace) && (
+                    <span
+                      className="mb-2 inline-flex items-center rounded-md px-2.5 py-1 text-sm leading-none font-bold tracking-wide shadow-sm"
+                      style={{ backgroundColor: massMarketplace(b.marketplace)!.bg, color: massMarketplace(b.marketplace)!.fg }}
+                    >
+                      {massMarketplace(b.marketplace)!.name}
+                    </span>
+                  )}
                   <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
-                    {massMarketplace(b.marketplace) && (
-                      <span
-                        className="shrink-0 rounded px-1.5 py-px text-[11px] font-semibold"
-                        style={{ backgroundColor: massMarketplace(b.marketplace)!.bg, color: massMarketplace(b.marketplace)!.fg }}
-                      >
-                        {massMarketplace(b.marketplace)!.name}
-                      </span>
-                    )}
                     <span className="truncate">{b.title ? b.name.replace(/^Impressão em massa\s*/i, "") : "Impressão em massa"}</span>
                   </span>
                   <TitleEdit item={b} onSaved={(title) => setItems((xs) => xs?.map((x) => (x.id === b.id ? { ...x, title } : x)) ?? xs)} />
@@ -162,4 +165,15 @@ function TitleEdit({ item, onSaved }: { item: Item; onSaved: (title: string | nu
       <Pencil className="size-3.5 shrink-0 text-ink-faint opacity-60 group-hover:text-action group-hover:opacity-100" aria-hidden />
     </button>
   );
+}
+
+/** Card com o tema do marketplace: faixa no topo, borda e um fundo bem leve na cor dele. */
+function themeStyle(id: string | null): React.CSSProperties | undefined {
+  const m = massMarketplace(id);
+  if (!m) return undefined;
+  return {
+    borderColor: `color-mix(in srgb, ${m.accent} 45%, transparent)`,
+    boxShadow: `inset 0 4px 0 ${m.accent}`,
+    backgroundImage: `linear-gradient(to bottom, color-mix(in srgb, ${m.accent} 12%, transparent), transparent 75%)`,
+  };
 }
