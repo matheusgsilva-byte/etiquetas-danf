@@ -14,6 +14,7 @@ import {
 } from "../marketplaces";
 import { loadPdfForProcessing } from "./load";
 import { openWithPdfJs } from "./pdfjs";
+import { analyzeInThreads, analyzeThreads, MIN_PAGES_PER_THREAD } from "./analyze-threads";
 import type { Box } from "./layout";
 import { extractDescription, extractItems, extractSku, type LabelItem, type TextItem } from "./sku";
 
@@ -201,6 +202,31 @@ async function analyzeLoaded(
   filename: string,
   options: AnalyzeOptions,
 ): Promise<FileAnalysis> {
+  const pageCount = doc.getPageCount();
+  // PDF grande: divide as páginas entre várias linhas de execução (mais rápido).
+  const threads = options.onPage ? 1 : Math.min(analyzeThreads(), Math.ceil(pageCount / MIN_PAGES_PER_THREAD));
+  let pages: PageAnalysis[] | null = null;
+  if (threads > 1) {
+    try {
+      pages = await analyzeInThreads(bytes, pageCount, threads, filename, options.render !== false);
+    } catch (err) {
+      // Se as linhas extras falharem, lê do jeito normal (mais lento, mas sem perder o arquivo).
+      console.warn("[analyze] leitura em paralelo falhou; seguindo em uma linha", err);
+    }
+  }
+  pages ??= await analyzeRange(doc, bytes, 0, pageCount, filename, options);
+  return finishAnalysis(pages, pageCount, filename, repaired, bytes);
+}
+
+/** Lê as páginas [start, end) do PDF (texto, identificadores, miniatura). */
+export async function analyzeRange(
+  doc: PDFDocument,
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  filename: string,
+  options: AnalyzeOptions = {},
+): Promise<PageAnalysis[]> {
   const render = options.render !== false;
   const pageCount = doc.getPageCount();
   let pdf: PdfJsDoc | null = null;
@@ -212,7 +238,7 @@ async function analyzeLoaded(
 
   const pages: PageAnalysis[] = [];
   try {
-    for (let i = 0; i < pageCount; i++) {
+    for (let i = start; i < end; i++) {
       const page = doc.getPage(i);
       const rotation = normalizeRotation(page.getRotation().angle);
       const crop = page.getCropBox();
@@ -286,7 +312,16 @@ async function analyzeLoaded(
   } finally {
     await pdf?.close();
   }
+  return pages;
+}
 
+function finishAnalysis(
+  pages: PageAnalysis[],
+  pageCount: number,
+  filename: string,
+  repaired: boolean,
+  bytes: Uint8Array,
+): FileAnalysis {
   // Páginas sem texto reconhecível herdam o marketplace predominante do arquivo.
   const fileMarketplace = dominant(pages.map((p) => p.marketplace), "outros" as MarketplaceId);
   const filenameGuess = detectMarketplace("", filename).marketplace;
