@@ -149,7 +149,16 @@ export interface OrderFilters {
   /** Só em "Para Imprimir": 0 = não impressos, 1 = impressos. */
   printed?: 0 | 1;
   platform?: string;
+  /** Lojas (id da loja na UpSeller). */
+  shopIds?: string[];
+  /** Métodos de envio (authId do canal logístico). */
   authIds?: string[];
+  /** sku_item (1 item, qtd 1), sku_items (1 item, qtd > 1), skus_items (vários itens). */
+  productTypes?: string[];
+  /** "0-0" etiqueta não impressa, "0-1" etiqueta impressa, "1-0"/"1-1" lista de separação. */
+  printState?: string;
+  /** Nota: 0 não emitida, 1 emitida, 2 não enviada, 3 enviada. */
+  invoice?: string;
   start?: string; // "AAAA-MM-DD"
   end?: string;
   search?: string;
@@ -246,7 +255,11 @@ function mapOrder(o: RawOrder): UpsellerOrder {
 function filterForm(f: OrderFilters): Form {
   return {
     ...(f.platform ? { platform: f.platform } : {}),
+    ...(f.shopIds?.length ? { shopIdList: f.shopIds.join(",") } : {}),
     ...(f.authIds?.length ? { authIdList: f.authIds.join(",") } : {}),
+    ...(f.productTypes?.length ? { productTypes: f.productTypes.join(",") } : {}),
+    ...(f.printState ? { printType: f.printState.split("-")[0], printState: f.printState.split("-")[1] } : {}),
+    ...(f.invoice ? { isOpenOrUploadInvoice: f.invoice } : {}),
     timeType: 0,
     ...(f.start ? { startTime: `${f.start} 00:00:00` } : {}),
     ...(f.end ? { endTime: `${f.end} 23:59:59` } : {}),
@@ -346,4 +359,26 @@ export async function downloadPdf(url: string): Promise<Uint8Array> {
 export async function testSession(s: UpsellerSession) {
   const c = await printCounts(s, { stage: "IMPRIMIR" });
   return { unPrinted: c.unPrinted, printed: c.printed };
+}
+
+// ------------------------------------------------------------ opções dos filtros
+export interface FilterOptions {
+  shops: { id: string; name: string; platform: string }[];
+  shipping: { id: string; name: string; platform: string }[];
+}
+
+/** Lojas e métodos de envio da conta (para os filtros). */
+export async function filterOptions(s: UpsellerSession): Promise<FilterOptions> {
+  const [byPlatform, logistics] = await Promise.all([
+    call<Record<string, { id: number | string; name: string; platform: string }[]>>(s, "POST", "/api/shop/platform-list"),
+    call<{ name: string; platform: string; authIdStr: string; isEnable: number }[]>(s, "GET", "/api/logistics/index", { type: 1 }),
+  ]);
+  const shops = Object.values(byPlatform ?? {})
+    .flat()
+    .map((x) => ({ id: String(x.id), name: x.name, platform: x.platform }));
+  const seen = new Set<string>();
+  const shipping = (logistics ?? [])
+    .filter((l) => l.isEnable && l.authIdStr && !seen.has(l.authIdStr) && seen.add(l.authIdStr))
+    .map((l) => ({ id: l.authIdStr, name: l.name, platform: l.platform }));
+  return { shops, shipping };
 }

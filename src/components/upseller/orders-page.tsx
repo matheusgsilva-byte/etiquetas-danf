@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Boxes, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
-import { Alert, Badge, Button, Input, Modal, PageHeader, Select, Spinner, cx, useToast } from "../ui";
+import { ArrowRight, Boxes, Check, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import { Alert, Badge, Button, Input, Modal, PageHeader, Select, Spinner, cx, inputClass, useToast } from "../ui";
 import { UpsellerConnectCard, useUpsellerStatus } from "./connect-card";
 import { api } from "@/lib/client/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -18,7 +18,7 @@ const STAGES: { id: StageId; label: string }[] = [
   { id: "TODOS", label: "Todos" },
 ];
 const PLATFORMS = [
-  { id: "", label: "Todas as plataformas" },
+  { id: "", label: "Plataformas" },
   { id: "shopee", label: "Shopee" },
   { id: "mercado", label: "Mercado Livre" },
   { id: "tiktok", label: "TikTok Shop" },
@@ -54,6 +54,11 @@ interface ListResp {
   pages: number;
   orders: Order[];
   printCounts: { printed: number; unPrinted: number } | null;
+}
+interface Opt {
+  id: string;
+  name: string;
+  platform: string;
 }
 interface ImportRow {
   id: string;
@@ -93,6 +98,12 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   const [stage, setStage] = useState<StageId>("IMPRIMIR");
   const [printed, setPrinted] = useState<"0" | "1" | "">("0");
   const [platform, setPlatform] = useState("");
+  const [shopIds, setShopIds] = useState<string[]>([]);
+  const [authIds, setAuthIds] = useState<string[]>([]);
+  const [productTypes, setProductTypes] = useState<string[]>([]);
+  const [printState, setPrintState] = useState("");
+  const [invoice, setInvoice] = useState("");
+  const [options, setOptions] = useState<{ shops: Opt[]; shipping: Opt[] }>({ shops: [], shipping: [] });
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [search, setSearch] = useState("");
@@ -111,11 +122,38 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
     const q = new URLSearchParams({ stage, page: String(page), pageSize: String(PAGE) });
     if (stage === "IMPRIMIR" && printed) q.set("printed", printed);
     if (platform) q.set("platform", platform);
+    if (shopIds.length) q.set("shopIds", shopIds.join(","));
+    if (authIds.length) q.set("authIds", authIds.join(","));
+    if (productTypes.length) q.set("productTypes", productTypes.join(","));
+    if (printState) q.set("printState", printState);
+    if (invoice) q.set("invoice", invoice);
     if (start) q.set("start", start);
     if (end) q.set("end", end);
     if (search) q.set("search", search);
     return q;
-  }, [stage, printed, platform, start, end, search, page]);
+  }, [stage, printed, platform, shopIds, authIds, productTypes, printState, invoice, start, end, search, page]);
+
+  useEffect(() => {
+    api<{ shops: Opt[]; shipping: Opt[] }>("/api/upseller/filters")
+      .then(setOptions)
+      .catch(() => undefined);
+  }, []);
+  const shopOpts = options.shops.filter((o) => !platform || o.platform === platform);
+  const shipOpts = options.shipping.filter((o) => !platform || o.platform === platform);
+  const anyFilter = !!(search || platform || shopIds.length || authIds.length || productTypes.length || printState || invoice || start || end);
+  const clearFilters = () => {
+    setSearch("");
+    setSearchInput("");
+    setPlatform("");
+    setShopIds([]);
+    setAuthIds([]);
+    setProductTypes([]);
+    setPrintState("");
+    setInvoice("");
+    setStart("");
+    setEnd("");
+    reset();
+  };
 
   const handleErr = useCallback(
     (err: unknown) => {
@@ -241,61 +279,91 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
       <div className="min-w-0 space-y-4">
         <ImportProgress imports={imports} />
 
-        {/* Filtros */}
-        <div className="glass grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
-          <form
-            className="relative"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSearch(searchInput.trim());
-              reset();
-            }}
-          >
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Nº do pedido (vários com vírgula)"
-              className="pl-9"
-              aria-label="Buscar pedido"
+        {/* Filtros (os mesmos da UpSeller) */}
+        <div className="glass space-y-3 rounded-xl border border-line p-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+            <form
+              className="relative sm:col-span-2 xl:col-span-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSearch(searchInput.trim());
+                reset();
+              }}
+            >
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Nº do pedido"
+                title="Vários pedidos separados por vírgula"
+                className="pl-9"
+                aria-label="Buscar pedido"
+              />
+            </form>
+            <Select
+              value={platform}
+              onChange={(e) => {
+                setPlatform(e.target.value);
+                setShopIds([]);
+                setAuthIds([]);
+                reset();
+              }}
+              aria-label="Plataforma"
+            >
+              {PLATFORMS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+            <MultiSelect
+              label="Lojas"
+              options={shopOpts.map((o) => ({ id: o.id, label: o.name }))}
+              value={shopIds}
+              onChange={(v) => (setShopIds(v), reset())}
             />
-          </form>
-          <Select
-            value={platform}
-            onChange={(e) => {
-              setPlatform(e.target.value);
-              reset();
-            }}
-            aria-label="Plataforma"
-          >
-            {PLATFORMS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </Select>
-          <div className="flex min-w-0 items-center gap-2 sm:col-span-2 xl:col-span-1">
-            <Input type="date" value={start} onChange={(e) => (setStart(e.target.value), reset())} aria-label="De" className="min-w-0 flex-1 xl:w-[150px] xl:flex-none" />
-            <span className="text-ink-faint">até</span>
-            <Input type="date" value={end} onChange={(e) => (setEnd(e.target.value), reset())} aria-label="Até" className="min-w-0 flex-1 xl:w-[150px] xl:flex-none" />
-            {(search || platform || start || end) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearch("");
-                  setSearchInput("");
-                  setPlatform("");
-                  setStart("");
-                  setEnd("");
-                  reset();
-                }}
-                title="Limpar filtros"
-              >
-                <X className="size-4" aria-hidden />
-              </Button>
-            )}
+            <MultiSelect
+              label="Métodos de envio"
+              options={shipOpts.map((o) => ({ id: o.id, label: o.name }))}
+              value={authIds}
+              onChange={(v) => (setAuthIds(v), reset())}
+            />
+            <MultiSelect
+              label="Tipos de itens"
+              options={[
+                { id: "sku_item", label: "Item único (qtd. = 1)" },
+                { id: "sku_items", label: "Item único (qtd. > 1)" },
+                { id: "skus_items", label: "Vários itens" },
+              ]}
+              value={productTypes}
+              onChange={(v) => (setProductTypes(v), reset())}
+              searchable={false}
+            />
+            <Select value={printState} onChange={(e) => (setPrintState(e.target.value), reset())} aria-label="Estado de impressão">
+              <option value="">Impressão</option>
+              <option value="0-0">Etiqueta não impressa</option>
+              <option value="0-1">Etiqueta impressa</option>
+              <option value="1-0">Lista de separação não impressa</option>
+              <option value="1-1">Lista de separação impressa</option>
+            </Select>
+            <Select value={invoice} onChange={(e) => (setInvoice(e.target.value), reset())} aria-label="Notas fiscais">
+              <option value="">Notas fiscais</option>
+              <option value="0">Não emitidas</option>
+              <option value="1">Emitidas</option>
+              <option value="2">Não enviadas</option>
+              <option value="3">Enviadas</option>
+            </Select>
+            <div className="flex min-w-0 items-center gap-2">
+              <Input type="date" value={start} onChange={(e) => (setStart(e.target.value), reset())} aria-label="Pedido de" className="min-w-0 flex-1" />
+              <span className="text-ink-faint">até</span>
+              <Input type="date" value={end} onChange={(e) => (setEnd(e.target.value), reset())} aria-label="Pedido até" className="min-w-0 flex-1" />
+            </div>
           </div>
+          {anyFilter && (
+            <button type="button" onClick={clearFilters} className="flex items-center gap-1 text-sm text-action hover:underline">
+              <X className="size-3.5" aria-hidden /> Limpar filtros
+            </button>
+          )}
         </div>
 
         {/* Impressos / não impressos */}
@@ -602,6 +670,99 @@ function ImportProgress({ imports }: { imports: ImportRow[] }) {
           </Link>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Lista com caixinhas (como os filtros da UpSeller): marca, clica em Salvar. */
+function MultiSelect({
+  label,
+  options,
+  value,
+  onChange,
+  searchable = true,
+}: {
+  label: string;
+  options: { id: string; label: string }[];
+  value: string[];
+  onChange: (v: string[]) => void;
+  searchable?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string[]>(value);
+  const [q, setQ] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    setDraft(value);
+    setQ("");
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open, value]);
+  const shown = options.filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()));
+  const names = options.filter((o) => value.includes(o.id)).map((o) => o.label);
+  const all = shown.length > 0 && shown.every((o) => draft.includes(o.id));
+  return (
+    <div ref={ref} className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        disabled={!options.length}
+        aria-expanded={open}
+        className={cx(inputClass, "flex items-center gap-2 text-left", value.length ? "border-action" : "text-ink-soft")}
+      >
+        <span className="min-w-0 flex-1 truncate">{value.length ? (names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`) : label}</span>
+        <ChevronDown className="size-4 shrink-0 text-ink-faint" aria-hidden />
+      </button>
+      {open && (
+        <div className="absolute z-30 mt-1 w-full min-w-[240px] rounded-lg border border-line bg-surface p-2 shadow-xl">
+          {searchable && options.length > 6 && (
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar" className="mb-2 h-8 text-sm" autoFocus />
+          )}
+          <div className="max-h-64 overflow-auto">
+            <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm font-medium hover:bg-paper">
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={() => setDraft(all ? draft.filter((d) => !shown.some((o) => o.id === d)) : [...new Set([...draft, ...shown.map((o) => o.id)])])}
+                className="size-4"
+              />
+              Todos
+            </label>
+            {shown.map((o) => (
+              <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-paper">
+                <input
+                  type="checkbox"
+                  checked={draft.includes(o.id)}
+                  onChange={() => setDraft((d) => (d.includes(o.id) ? d.filter((x) => x !== o.id) : [...d, o.id]))}
+                  className="size-4"
+                />
+                <span className="truncate">{o.label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="mt-2 flex justify-end gap-2 border-t border-line pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                onChange(draft);
+                setOpen(false);
+              }}
+            >
+              <Check className="size-3.5" aria-hidden /> Salvar
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
