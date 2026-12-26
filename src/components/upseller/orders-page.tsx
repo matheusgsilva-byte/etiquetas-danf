@@ -171,6 +171,8 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   };
 
   const orders = data?.orders ?? [];
+  // Só "Para Imprimir" tem nota emitida e envio programado: só ali dá para mandar.
+  const canSend = stage === "IMPRIMIR";
   const allOnPage = orders.length > 0 && orders.every((o) => selected.has(o.id));
   const toggle = (o: Order) =>
     setSelected((m) => {
@@ -333,7 +335,17 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
         {error && <Alert tone="danger">{error}</Alert>}
 
         {/* Seleção */}
-        {selected.size > 0 && (
+        {!canSend && (
+          <Alert tone="info">
+            Aqui é só para ver. Emita a nota e programe o envio na UpSeller: quando o pedido chegar em{" "}
+            <button type="button" className="font-semibold text-action hover:underline" onClick={() => (setStage("IMPRIMIR"), reset())}>
+              Para Imprimir
+            </button>
+            , ele pode ir para a impressão em massa.
+          </Alert>
+        )}
+
+        {canSend && selected.size > 0 && (
           <div className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-action/40 bg-surface px-4 py-3 shadow-lg">
             <Badge tone="info">{formatNumber(selected.size)} selecionados</Badge>
             {total > selected.size && selected.size < MAX_IMPORT && (
@@ -353,7 +365,7 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
         {/* Lista */}
         <div className="glass overflow-hidden rounded-xl border border-line">
           <div className="hidden grid-cols-[36px_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-3 border-b border-line px-4 py-2.5 text-xs font-medium text-ink-faint md:grid">
-            <input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Selecionar a página" className="size-4" />
+            {canSend ? <input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Selecionar a página" className="size-4" /> : <span />}
             <span>Produtos</span>
             <span>Pedido</span>
             <span>Destinatário / envio</span>
@@ -367,7 +379,7 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
           {data && orders.length === 0 && <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhum pedido com esses filtros.</p>}
           <ul className={cx("divide-y divide-line", loading && "opacity-60")}>
             {orders.map((o) => (
-              <OrderRow key={o.id} order={o} checked={selected.has(o.id)} onToggle={() => toggle(o)} />
+              <OrderRow key={o.id} order={o} checked={selected.has(o.id)} onToggle={canSend ? () => toggle(o) : undefined} />
             ))}
           </ul>
           {data && data.pages > 1 && (
@@ -402,19 +414,24 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   );
 }
 
-function OrderRow({ order: o, checked, onToggle }: { order: Order; checked: boolean; onToggle: () => void }) {
+function OrderRow({ order: o, checked, onToggle }: { order: Order; checked: boolean; onToggle?: () => void }) {
   return (
     <li
       className={cx(
-        "grid cursor-pointer grid-cols-[36px_minmax(0,1fr)] gap-3 px-4 py-3 text-sm md:grid-cols-[36px_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)]",
-        checked ? "bg-action-soft/50" : "hover:bg-paper/60",
+        onToggle && "cursor-pointer",
+        "grid grid-cols-[36px_minmax(0,1fr)] gap-3 px-4 py-3 text-sm md:grid-cols-[36px_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)]",
+        checked ? "bg-action-soft/50" : onToggle && "hover:bg-paper/60",
       )}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a,button,input")) return;
+        if (!onToggle || (e.target as HTMLElement).closest("a,button,input")) return;
         onToggle();
       }}
     >
-      <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Selecionar ${o.upCode}`} className="mt-1 size-4" />
+      {onToggle ? (
+        <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Selecionar ${o.upCode}`} className="mt-1 size-4" />
+      ) : (
+        <span />
+      )}
       <div className="min-w-0 space-y-2">
         {o.items.map((it, i) => (
           <div key={i} className="flex min-w-0 gap-3">
