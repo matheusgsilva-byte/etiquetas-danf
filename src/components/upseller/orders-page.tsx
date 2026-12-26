@@ -214,6 +214,17 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
     void load();
   }, [load]);
 
+  // Atualiza sozinha a cada 1 minuto (sem perder a seleção), enquanto a aba estiver aberta e visível.
+  const busy = useRef(false);
+  busy.current = loading || sending;
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible" || busy.current || document.querySelector("dialog[open]")) return;
+      void load();
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [load]);
+
   const loadCounts = useCallback(() => {
     api<{ counts: Partial<Record<StageId, number>> }>("/api/upseller/stages")
       .then((r) => setCounts(r.counts))

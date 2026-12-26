@@ -158,8 +158,40 @@ export function AppShell({
           </div>
         )}
 
+        <UpsellerExpiredBanner />
         <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">{children}</main>
       </div>
     </ToastProvider>
+  );
+}
+
+/** Aviso no topo quando a conexão com a UpSeller expira (para ninguém descobrir só na hora de imprimir). */
+function UpsellerExpiredBanner() {
+  const [expired, setExpired] = useState(false);
+  const pathname = usePathname();
+  useEffect(() => {
+    let stop = false;
+    const check = () =>
+      api<{ connected: boolean; expired: boolean }>("/api/org/upseller")
+        .then((r) => !stop && setExpired(r.connected && r.expired))
+        .catch(() => undefined);
+    check();
+    const t = setInterval(check, 3 * 60_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [pathname]);
+  if (!expired || pathname.startsWith("/configuracoes")) return null;
+  return (
+    <div className="border-b border-danger/40 bg-danger/10 px-4 py-2.5 text-sm sm:px-6 lg:px-10">
+      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-1">
+        <strong className="text-danger">A conexão com a UpSeller expirou.</strong>
+        <span className="text-ink-soft">Os pedidos e a busca de etiquetas param até reconectar.</span>
+        <Link href="/configuracoes" className="font-semibold text-action hover:underline">
+          Reconectar UpSeller
+        </Link>
+      </div>
+    </div>
   );
 }

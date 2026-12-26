@@ -5,6 +5,7 @@ import { verifyPassword } from "@/lib/auth/crypto";
 import { rateLimit } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { MIXED_LOT } from "@/lib/lots";
+import { lotNames, ordersInLots } from "@/lib/print-history";
 
 const schema = z.object({
   lotKeys: z.array(z.string()).min(1).max(5_000),
@@ -38,6 +39,12 @@ export const POST = route(async (req, { params }: IdParams) => {
     },
     data: { printedAt: null },
   });
-  await audit(s.org.id, s.user.id, "mass.unprint", id);
+  const names = await lotNames(id, lotKeys);
+  await audit(s.org.id, s.user.id, "mass.unprint", id, {
+    pages: r.count,
+    orders: await ordersInLots(id, lotKeys),
+    lots: lotKeys.slice(0, 30).map((k) => names.get(k) ?? k),
+    lotCount: lotKeys.length,
+  });
   return json({ ok: true, pages: r.count });
 });

@@ -1424,6 +1424,8 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const someVisibleSelected = visibleLotKeys.some((k) => selected.has(k));
   const selectedPrinted = selectedLots.filter((l) => l.printedOrders > 0);
   const selectedPrintedOrders = selectedPrinted.reduce((a, l) => a + l.printedOrders, 0);
+  const selectedPendingLots = selectedLots.filter((l) => l.printedOrders < l.orders);
+  const selectedPendingOrders = selectedPendingLots.reduce((a, l) => a + (l.orders - l.printedOrders), 0);
   /** Seleciona as variações da lista (com os filtros atuais): todas, só as não impressas ou só as impressas. */
   const selectVisible = (which: "ALL" | "TODO" | "PRINTED") =>
     setSelected(() => {
@@ -1452,10 +1454,21 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
   const [unprinting, setUnprinting] = useState(false);
   // Desmarcar pede a senha da máquina: desmarcar por engano faz perder o que já foi impresso.
   const [unprintKeys, setUnprintKeys] = useState<string[] | null>(null);
+  // "unprint" volta para a fila; "mark" marca como impresso sem imprimir.
+  const [pinMode, setPinMode] = useState<"unprint" | "mark">("unprint");
+  const [historyTick, setHistoryTick] = useState(0);
   const [unprintPin, setUnprintPin] = useState("");
   const [unprintError, setUnprintError] = useState<string | null>(null);
+  function markPrinted(keys: string[]) {
+    if (!batchId || !keys.length) return;
+    setPinMode("mark");
+    setUnprintPin("");
+    setUnprintError(null);
+    setUnprintKeys(keys);
+  }
   function unprint(keys: string[]) {
     if (!batchId || !keys.length) return;
+    setPinMode("unprint");
     setUnprintPin("");
     setUnprintError(null);
     setUnprintKeys(keys);
@@ -1466,10 +1479,14 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     setUnprinting(true);
     setUnprintError(null);
     try {
-      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: unprintKeys, pin: unprintPin || undefined } });
+      await api(`/api/batches/${batchId}/${pinMode === "mark" ? "mark-printed" : "unprint"}`, {
+        method: "POST",
+        json: { lotKeys: unprintKeys, pin: unprintPin || undefined },
+      });
       setUnprintKeys(null);
       await load(batchId);
-      toast("Marcação de impresso removida. Esses pedidos voltam para a fila.");
+      setHistoryTick((t) => t + 1);
+      toast(pinMode === "mark" ? "Marcados como impressos." : "Marcação de impresso removida. Esses pedidos voltam para a fila.");
     } catch (err) {
       setUnprintError((err as Error).message);
     } finally {
@@ -2037,6 +2054,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
               {jobs.length > 0 && (
                 <JobsCard jobs={jobs} />
               )}
+              {batchId && <HistoryCard batchId={batchId} refresh={`${historyTick}-${jobs.length}`} />}
             </aside>
           </div>
         </>
@@ -2072,6 +2090,17 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   <Lock className="size-3.5" aria-hidden /> Desmarcar impressos ({formatNumber(selectedPrintedOrders)})
                 </Button>
               )}
+              {selectedPendingOrders > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => markPrinted(selectedPendingLots.map((l) => l.key))}
+                  disabled={!!locked || analyzing || unprinting}
+                  title="Conta como impresso sem imprimir (pede a senha da máquina)"
+                >
+                  <Lock className="size-3.5" aria-hidden /> Marcar como impresso ({formatNumber(selectedPendingOrders)})
+                </Button>
+              )}
               <Button onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
                 <Printer className="size-4" aria-hidden /> Imprimir
               </Button>
@@ -2095,23 +2124,30 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
       <Modal
         open={!!unprintKeys}
         onClose={() => !unprinting && setUnprintKeys(null)}
-        title="Desmarcar impressos"
+        title={pinMode === "mark" ? "Marcar como impresso" : "Desmarcar impressos"}
         footer={
           <>
             <Button variant="secondary" onClick={() => setUnprintKeys(null)} disabled={unprinting}>
               Cancelar
             </Button>
             <Button onClick={() => confirmUnprint()} loading={unprinting} disabled={machine.hasPin && !unprintPin}>
-              Desmarcar
+              {pinMode === "mark" ? "Marcar como impresso" : "Desmarcar"}
             </Button>
           </>
         }
       >
         <form onSubmit={confirmUnprint} className="space-y-3">
-          <p>
-            Esses pedidos voltam para <strong className="text-ink">"a imprimir"</strong> e saem de novo na próxima impressão. Só faça isso se eles
-            precisam mesmo ser reimpressos.
-          </p>
+          {pinMode === "mark" ? (
+            <p>
+              Esses pedidos passam a contar como <strong className="text-ink">impressos</strong>, sem imprimir nada. Use quando já saíram na
+              impressora (por exemplo, depois de desmarcar por engano).
+            </p>
+          ) : (
+            <p>
+              Esses pedidos voltam para <strong className="text-ink">"a imprimir"</strong> e saem de novo na próxima impressão. Só faça isso se eles
+              precisam mesmo ser reimpressos.
+            </p>
+          )}
           {machine.hasPin ? (
             <label className="grid gap-1">
               <span className="text-xs font-medium text-ink">Senha da máquina</span>
@@ -2142,5 +2178,76 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
         A impressão vai para a lixeira, embaixo da lista, e pode ser restaurada por 3 dias. Depois disso é apagada de vez, com os PDFs enviados e gerados.
       </Modal>
     </div>
+  );
+}
+
+interface HistoryEvent {
+  id: string;
+  at: string;
+  kind: "PRINT" | "UNPRINT" | "MARK";
+  user: string;
+  what: string | null;
+  pages: number | null;
+  orders: number | null;
+  lots: string[];
+  lotCount: number;
+}
+
+/** Quem imprimiu, desmarcou ou marcou como impresso, e quando (para não perder o que já saiu). */
+function HistoryCard({ batchId, refresh }: { batchId: string; refresh: string }) {
+  const [events, setEvents] = useState<HistoryEvent[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ events: HistoryEvent[] }>(`/api/batches/${batchId}/history`)
+      .then((r) => setEvents(r.events))
+      .catch(() => setEvents([]));
+  }, [batchId, refresh]);
+  if (!events?.length) return null;
+  const shown = open ? events : events.slice(0, 4);
+  const label = { PRINT: "imprimiu", UNPRINT: "desmarcou", MARK: "marcou como impresso" } as const;
+  const tone = { PRINT: "bg-action", UNPRINT: "bg-danger", MARK: "bg-ok" } as const;
+  return (
+    <Card title="Histórico de impressões" bodyClassName="p-0">
+      <ul className="divide-y divide-line">
+        {shown.map((e) => (
+          <li key={e.id} className="px-5 py-3 text-sm">
+            <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => setExpanded(expanded === e.id ? null : e.id)}>
+              <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", tone[e.kind])} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block">
+                  <strong>{e.user}</strong> {label[e.kind]}
+                  {e.what && <span className="text-ink-soft"> · {e.what}</span>}
+                </span>
+                <span className="block text-xs text-ink-faint">
+                  {formatDateTime(e.at)}
+                  {e.lotCount > 0 && ` · ${plural(e.lotCount, "tamanho", "tamanhos")}`}
+                  {e.orders != null && ` · ${plural(e.orders, "pedido", "pedidos")}`}
+                  {e.pages != null && e.kind === "PRINT" && ` · ${plural(e.pages, "página", "páginas")}`}
+                </span>
+              </span>
+              {e.lots.length > 0 && (
+                <ChevronRight className={cx("mt-1 size-4 shrink-0 text-ink-faint transition-transform", expanded === e.id && "rotate-90")} aria-hidden />
+              )}
+            </button>
+            {expanded === e.id && e.lots.length > 0 && (
+              <ul className="mt-2 ml-5 space-y-0.5 text-xs text-ink-soft">
+                {e.lots.map((n, i) => (
+                  <li key={i} className="truncate" title={n}>
+                    {n}
+                  </li>
+                ))}
+                {e.lotCount > e.lots.length && <li className="text-ink-faint">e mais {e.lotCount - e.lots.length}</li>}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      {events.length > 4 && (
+        <button type="button" onClick={() => setOpen((v) => !v)} className="w-full border-t border-line px-5 py-2.5 text-sm text-action hover:underline">
+          {open ? "Mostrar menos" : `Ver tudo (${events.length})`}
+        </button>
+      )}
+    </Card>
   );
 }
