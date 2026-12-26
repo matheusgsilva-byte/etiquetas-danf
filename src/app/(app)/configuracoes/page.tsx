@@ -6,6 +6,7 @@ import { SettingsPanel } from "@/components/unify/settings-panel";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle, useToast } from "@/components/ui";
 import { api } from "@/lib/client/api";
 import { useMe } from "@/lib/client/use-me";
+import { UpsellerConnectCard, useUpsellerStatus } from "@/components/upseller/connect-card";
 import { formatDate } from "@/lib/format";
 import { normalizeSettings, type OutputSettings } from "@/lib/output-settings";
 
@@ -195,6 +196,11 @@ function MachinePin({ canManage, hasPin, onDone }: { canManage: boolean; hasPin:
   );
 }
 
+function UpsellerConnect() {
+  const { status, reload } = useUpsellerStatus();
+  return <UpsellerConnectCard status={status} onChange={reload} />;
+}
+
 export default function SettingsPage() {
   const toast = useToast();
   const { me, error, reload } = useMe();
@@ -306,6 +312,7 @@ export default function SettingsPage() {
         </div>
 
         <MachinePin canManage={canManage} hasPin={me.org.machine.hasPin} onDone={reload} />
+        <UpsellerConnect />
 
         <Card title="Impressão padrão" description="Usada ao iniciar cada nova unificação. Pode ser ajustada em cada lote.">
           <SettingsPanel settings={defaults} onChange={(p) => setDefaults(normalizeSettings({ ...defaults, ...p }))} locked={!canManage} />

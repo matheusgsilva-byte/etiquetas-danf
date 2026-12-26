@@ -4,10 +4,11 @@
  */
 import { Worker, type Job } from "bullmq";
 import { env } from "../lib/env";
-import { maintenanceQueue, QUEUES, redisConnection, type AnalyzeJobData, type GenerateJobData } from "../lib/queue";
+import { maintenanceQueue, QUEUES, redisConnection, type AnalyzeJobData, type GenerateJobData, type UpsellerImportJobData } from "../lib/queue";
 import { processAnalyze } from "./jobs/analyze";
 import { processGenerate } from "./jobs/generate";
 import { runMaintenance } from "./jobs/maintenance";
+import { processUpsellerImport } from "./jobs/upseller-import";
 
 const config = env();
 const connection = redisConnection();
@@ -26,6 +27,12 @@ const workers = [
     connection,
     concurrency: config.WORKER_CONCURRENCY,
     lockDuration: 120_000,
+  }),
+  // Busca na UpSeller: uma por vez (a UpSeller gera os PDFs em fila do lado dela).
+  new Worker<UpsellerImportJobData>(QUEUES.upseller, async (job) => processUpsellerImport(job.data.importId), {
+    connection,
+    concurrency: 1,
+    lockDuration: 600_000,
   }),
   new Worker(
     QUEUES.maintenance,

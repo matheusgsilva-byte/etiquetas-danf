@@ -1,0 +1,44 @@
+import { z } from "zod";
+import { json, requireSession, route } from "@/lib/api";
+import { upsellerCall } from "@/lib/upseller-route";
+import { listOrders, orgSession, printCounts, STAGES, trackSession, type StageId } from "@/lib/upseller-web";
+
+export const runtime = "nodejs";
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const q = z.object({
+  stage: z.enum(Object.keys(STAGES) as [StageId, ...StageId[]]).default("IMPRIMIR"),
+  printed: z.enum(["0", "1"]).optional(),
+  platform: z.string().regex(/^[a-z_]{2,20}$/).optional(),
+  authIds: z.string().regex(/^[\d,]{1,4000}$/).optional(),
+  start: date.optional(),
+  end: date.optional(),
+  search: z.string().max(4000).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  pageSize: z.coerce.number().int().min(10).max(300).default(100),
+});
+
+/** Pedidos da UpSeller (só leitura, sem valores). */
+export const GET = route(async (req) => {
+  const s = await requireSession();
+  const p = q.parse(Object.fromEntries(new URL(req.url).searchParams));
+  const session = await upsellerCall(async () => orgSession(s.org));
+  const f = {
+    stage: p.stage,
+    printed: p.printed === undefined ? undefined : (Number(p.printed) as 0 | 1),
+    platform: p.platform,
+    authIds: p.authIds?.split(",").filter(Boolean),
+    start: p.start,
+    end: p.end,
+    search: p.search?.replace(/\s+/g, "").trim() || undefined,
+    page: p.page,
+    pageSize: p.pageSize,
+  };
+  const out = await upsellerCall(() =>
+    trackSession(s.org.id, async () => {
+      const [list, counts] = await Promise.all([listOrders(session, f), f.stage === "IMPRIMIR" ? printCounts(session, f) : null]);
+      return { ...list, printCounts: counts ? { printed: counts.printed, unPrinted: counts.unPrinted } : null };
+    }),
+  );
+  return json(out);
+});

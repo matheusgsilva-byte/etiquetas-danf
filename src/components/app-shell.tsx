@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Boxes, History, Layers, LayoutDashboard, LogOut, Menu, Moon, Settings, Sun, UserRound, X } from "lucide-react";
+import { Boxes, ClipboardList, History, Layers, LayoutDashboard, LogOut, Menu, Moon, Settings, Sun, UserRound, X } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { LogoMark } from "./logo";
 import { cx, ToastProvider } from "./ui";
 
 const NAV = [
   { href: "/dashboard", label: "Painel", icon: LayoutDashboard },
+  { href: "/pedidos", label: "Pedidos UpSeller", icon: ClipboardList },
   { href: "/massa", label: "Impressão em massa", icon: Boxes },
   { href: "/unificar", label: "Unificador", icon: Layers },
   { href: "/historico", label: "Histórico", icon: History },

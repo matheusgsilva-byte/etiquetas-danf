@@ -3,6 +3,7 @@
  *  - analyze:     análise de cada PDF enviado
  *  - generate:    geração do PDF unificado
  *  - maintenance: limpeza periódica por política de retenção
+ *  - upseller:    busca de etiquetas e DANFEs no site da UpSeller
  */
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
@@ -12,6 +13,7 @@ export const QUEUES = {
   analyze: "labelhub-analyze",
   generate: "labelhub-generate",
   maintenance: "labelhub-maintenance",
+  upseller: "labelhub-upseller",
 } as const;
 
 export interface AnalyzeJobData {
@@ -56,6 +58,14 @@ export async function enqueueAnalyze(fileId: string) {
 
 export async function enqueueGenerate(jobId: string) {
   await queue("generate").add("generate", { jobId } satisfies GenerateJobData, { jobId: `generate-${jobId}-${Date.now()}`, attempts: 2 });
+}
+
+export interface UpsellerImportJobData {
+  importId: string;
+}
+
+export async function enqueueUpsellerImport(importId: string) {
+  await queue("upseller").add("import", { importId } satisfies UpsellerImportJobData, { jobId: `upseller-${importId}`, attempts: 1 });
 }
 
 export function maintenanceQueue() {
