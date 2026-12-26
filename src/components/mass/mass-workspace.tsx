@@ -12,7 +12,7 @@ import { MASS_MARKETPLACES } from "@/lib/mass-marketplace";
 import { compareVariations, variationParts, withKit } from "@/lib/size-order";
 import { LIMITS } from "@/lib/plans";
 import { JobProgress } from "../job-result";
-import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Modal, Select, Spinner, Toggle, useToast } from "../ui";
+import { Alert, Badge, Button, buttonClass, Card, cx, EmptyState, Input, Modal, Select, Spinner, Toggle, useToast } from "../ui";
 import { Dropzone } from "../unify/dropzone";
 import { FilesTable } from "../unify/files-table";
 import type { BatchDetail, JobDto, LabelDto, UploadItem } from "../unify/types";
@@ -536,15 +536,15 @@ function Lane({
             {formatNumber(done)} de {formatNumber(total)} impressos
           </p>
           {onUnprint && (
-            // Volta os impressos para a fila (para reimprimir). Sem senha.
+            // Volta os impressos para a fila (para reimprimir). Pede a senha da máquina.
             <button
               type="button"
               onClick={onUnprint}
               disabled={unprintDisabled}
-              className="mt-0.5 text-action hover:underline disabled:opacity-50"
-              title="Os pedidos voltam para a fila, para imprimir de novo"
+              title="Os pedidos voltam para a fila, para imprimir de novo (pede a senha da máquina)"
+              className="mt-0.5 inline-flex items-center gap-1 text-action hover:underline disabled:opacity-50"
             >
-              Desmarcar impressos
+              <Lock className="size-3" aria-hidden /> Desmarcar impressos
             </button>
           )}
         </div>
@@ -1450,16 +1450,28 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
     });
 
   const [unprinting, setUnprinting] = useState(false);
-  /** Tira a marcação de impresso (para imprimir de novo, no unificado ou na máquina). */
-  async function unprint(keys: string[]) {
+  // Desmarcar pede a senha da máquina: desmarcar por engano faz perder o que já foi impresso.
+  const [unprintKeys, setUnprintKeys] = useState<string[] | null>(null);
+  const [unprintPin, setUnprintPin] = useState("");
+  const [unprintError, setUnprintError] = useState<string | null>(null);
+  function unprint(keys: string[]) {
     if (!batchId || !keys.length) return;
+    setUnprintPin("");
+    setUnprintError(null);
+    setUnprintKeys(keys);
+  }
+  async function confirmUnprint(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!batchId || !unprintKeys) return;
     setUnprinting(true);
+    setUnprintError(null);
     try {
-      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: keys } });
+      await api(`/api/batches/${batchId}/unprint`, { method: "POST", json: { lotKeys: unprintKeys, pin: unprintPin || undefined } });
+      setUnprintKeys(null);
       await load(batchId);
       toast("Marcação de impresso removida. Esses pedidos voltam para a fila.");
     } catch (err) {
-      toast((err as Error).message, "danger");
+      setUnprintError((err as Error).message);
     } finally {
       setUnprinting(false);
     }
@@ -2057,7 +2069,7 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
                   disabled={!!locked || analyzing || unprinting}
                   title="Os pedidos voltam para a fila, para imprimir de novo"
                 >
-                  {unprinting ? <Spinner /> : null} Desmarcar impressos ({formatNumber(selectedPrintedOrders)})
+                  <Lock className="size-3.5" aria-hidden /> Desmarcar impressos ({formatNumber(selectedPrintedOrders)})
                 </Button>
               )}
               <Button onClick={() => print(selectedLots.map((l) => l.key))} disabled={!!locked || analyzing}>
@@ -2079,6 +2091,38 @@ export function MassWorkspace({ initialBatchId, emptyExtra }: { initialBatchId: 
           }}
         />
       )}
+
+      <Modal
+        open={!!unprintKeys}
+        onClose={() => !unprinting && setUnprintKeys(null)}
+        title="Desmarcar impressos"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setUnprintKeys(null)} disabled={unprinting}>
+              Cancelar
+            </Button>
+            <Button onClick={() => confirmUnprint()} loading={unprinting} disabled={machine.hasPin && !unprintPin}>
+              Desmarcar
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={confirmUnprint} className="space-y-3">
+          <p>
+            Esses pedidos voltam para <strong className="text-ink">"a imprimir"</strong> e saem de novo na próxima impressão. Só faça isso se eles
+            precisam mesmo ser reimpressos.
+          </p>
+          {machine.hasPin ? (
+            <label className="grid gap-1">
+              <span className="text-xs font-medium text-ink">Senha da máquina</span>
+              <Input type="password" autoComplete="off" autoFocus value={unprintPin} onChange={(e) => setUnprintPin(e.target.value)} />
+            </label>
+          ) : (
+            <p className="text-xs text-ink-faint">Sem senha da máquina criada: só administradores podem desmarcar. Crie a senha em Configurações.</p>
+          )}
+          {unprintError && <p className="text-sm text-danger">{unprintError}</p>}
+        </form>
+      </Modal>
 
       <Modal
         open={confirmDelete}
