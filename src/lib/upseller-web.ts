@@ -144,6 +144,10 @@ export const STAGES = {
 } as const;
 export type StageId = keyof typeof STAGES;
 
+/** Valores que o site da UpSeller usa (descobertos no próprio site). */
+export const TIME_TYPES = [0, 1, 5, 2, 6, 7, 3] as const;
+export const SEARCH_TYPES = [0, 4, 8, 11, 3, 6, 10, 13, 9, 7, 12] as const;
+
 export interface OrderFilters {
   stage: StageId;
   /** Só em "Para Imprimir": 0 = não impressos, 1 = impressos. */
@@ -159,6 +163,10 @@ export interface OrderFilters {
   printState?: string;
   /** Nota: 0 não emitida, 1 emitida, 2 não enviada, 3 enviada. */
   invoice?: string;
+  /** Tipo de data do período (ver TIME_TYPES). */
+  timeType?: number;
+  /** Tipo de busca (ver SEARCH_TYPES). */
+  searchType?: number;
   start?: string; // "AAAA-MM-DD"
   end?: string;
   search?: string;
@@ -260,10 +268,10 @@ function filterForm(f: OrderFilters): Form {
     ...(f.productTypes?.length ? { productTypes: f.productTypes.join(",") } : {}),
     ...(f.printState ? { printType: f.printState.split("-")[0], printState: f.printState.split("-")[1] } : {}),
     ...(f.invoice ? { isOpenOrUploadInvoice: f.invoice } : {}),
-    timeType: 0,
+    timeType: f.timeType ?? 0,
     ...(f.start ? { startTime: `${f.start} 00:00:00` } : {}),
     ...(f.end ? { endTime: `${f.end} 23:59:59` } : {}),
-    searchType: 0,
+    searchType: f.searchType ?? 0,
     searchValue: f.search ?? "",
     sortName: f.stage === "IMPRIMIR" ? 8 : 1,
     sortValue: 1,

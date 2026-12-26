@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { json, requireSession, route } from "@/lib/api";
 import { upsellerCall } from "@/lib/upseller-route";
-import { listOrders, orgSession, printCounts, STAGES, trackSession, type StageId } from "@/lib/upseller-web";
+import { listOrders, orgSession, printCounts, SEARCH_TYPES, STAGES, TIME_TYPES, trackSession, type StageId } from "@/lib/upseller-web";
 
 export const runtime = "nodejs";
 
@@ -15,6 +15,8 @@ const q = z.object({
   productTypes: z.string().regex(/^[a-z_,]{1,60}$/).optional(),
   printState: z.enum(["0-0", "0-1", "1-0", "1-1"]).optional(),
   invoice: z.enum(["0", "1", "2", "3"]).optional(),
+  timeType: z.coerce.number().int().refine((v) => (TIME_TYPES as readonly number[]).includes(v)).optional(),
+  searchType: z.coerce.number().int().refine((v) => (SEARCH_TYPES as readonly number[]).includes(v)).optional(),
   start: date.optional(),
   end: date.optional(),
   search: z.string().max(4000).optional(),
@@ -36,9 +38,12 @@ export const GET = route(async (req) => {
     productTypes: p.productTypes?.split(",").filter((x) => ["sku_item", "sku_items", "skus_items"].includes(x)),
     printState: p.printState,
     invoice: p.invoice,
+    timeType: p.timeType,
+    searchType: p.searchType,
     start: p.start,
     end: p.end,
-    search: p.search?.replace(/\s+/g, "").trim() || undefined,
+    // Nome e observações aceitam espaços; os números não.
+    search: (p.searchType === 8 || p.searchType === 12 ? p.search?.trim() : p.search?.replace(/\s+/g, "").trim()) || undefined,
     page: p.page,
     pageSize: p.pageSize,
   };

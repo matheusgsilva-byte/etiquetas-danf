@@ -25,6 +25,28 @@ const PLATFORMS = [
   { id: "shein", label: "Shein" },
   { id: "kwai", label: "Kwai" },
 ];
+const SEARCH_TYPES = [
+  { id: "0", label: "Nº do pedido", hint: "UP ou da plataforma; vários com vírgula" },
+  { id: "4", label: "Nº de rastreio", hint: "Vários com vírgula" },
+  { id: "8", label: "Nome do destinatário", hint: "Nome do cliente" },
+  { id: "11", label: "SKU do anúncio / variante", hint: "SKU" },
+  { id: "3", label: "ID do anúncio", hint: "ID do anúncio" },
+  { id: "6", label: "ID da variante", hint: "ID da variante" },
+  { id: "10", label: "SKU (armazém)", hint: "SKU do armazém" },
+  { id: "13", label: "Código de barras", hint: "Código de barras do produto" },
+  { id: "9", label: "Nº da NF-e", hint: "Número da nota" },
+  { id: "7", label: "Chave da nota fiscal", hint: "Chave de acesso" },
+  { id: "12", label: "Observações", hint: "Texto das observações" },
+];
+const TIME_TYPES = [
+  { id: "0", label: "Hora do pedido" },
+  { id: "1", label: "Hora do pagamento" },
+  { id: "5", label: "Prazo de envio" },
+  { id: "2", label: "Impressão da etiqueta" },
+  { id: "6", label: "Horário da retirada" },
+  { id: "7", label: "Horário de saída" },
+  { id: "3", label: "Hora de envio" },
+];
 const PLATFORM_NAME: Record<string, string> = { shopee: "Shopee", mercado: "Mercado Livre", tiktok: "TikTok", shein: "Shein", kwai: "Kwai", physical: "Loja física" };
 
 interface Item {
@@ -107,6 +129,8 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [search, setSearch] = useState("");
+  const [searchType, setSearchType] = useState("0");
+  const [timeType, setTimeType] = useState("0");
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResp | null>(null);
@@ -127,11 +151,13 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
     if (productTypes.length) q.set("productTypes", productTypes.join(","));
     if (printState) q.set("printState", printState);
     if (invoice) q.set("invoice", invoice);
+    if (start || end) q.set("timeType", timeType);
+    if (search) q.set("searchType", searchType);
     if (start) q.set("start", start);
     if (end) q.set("end", end);
     if (search) q.set("search", search);
     return q;
-  }, [stage, printed, platform, shopIds, authIds, productTypes, printState, invoice, start, end, search, page]);
+  }, [stage, printed, platform, shopIds, authIds, productTypes, printState, invoice, start, end, timeType, search, searchType, page]);
 
   useEffect(() => {
     api<{ shops: Opt[]; shipping: Opt[] }>("/api/upseller/filters")
@@ -144,6 +170,8 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   const clearFilters = () => {
     setSearch("");
     setSearchInput("");
+    setSearchType("0");
+    setTimeType("0");
     setPlatform("");
     setShopIds([]);
     setAuthIds([]);
@@ -281,24 +309,40 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
 
         {/* Filtros (os mesmos da UpSeller) */}
         <div className="glass space-y-3 rounded-xl border border-line p-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <form
-              className="relative sm:col-span-2 xl:col-span-1"
+              className="flex min-w-0 sm:col-span-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 setSearch(searchInput.trim());
                 reset();
               }}
             >
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
-              <Input
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Nº do pedido"
-                title="Vários pedidos separados por vírgula"
-                className="pl-9"
-                aria-label="Buscar pedido"
-              />
+              <select
+                value={searchType}
+                onChange={(e) => {
+                  setSearchType(e.target.value);
+                  if (search) reset();
+                }}
+                aria-label="Buscar por"
+                className={cx(inputClass, "!w-[150px] shrink-0 rounded-r-none border-r-0 pr-6 text-sm")}
+              >
+                {SEARCH_TYPES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
+                <Input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder={SEARCH_TYPES.find((t) => t.id === searchType)?.hint}
+                  className="rounded-l-none pl-9"
+                  aria-label="Buscar"
+                />
+              </div>
             </form>
             <Select
               value={platform}
@@ -353,10 +397,27 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
               <option value="2">Não enviadas</option>
               <option value="3">Enviadas</option>
             </Select>
-            <div className="flex min-w-0 items-center gap-2">
-              <Input type="date" value={start} onChange={(e) => (setStart(e.target.value), reset())} aria-label="Pedido de" className="min-w-0 flex-1" />
-              <span className="text-ink-faint">até</span>
-              <Input type="date" value={end} onChange={(e) => (setEnd(e.target.value), reset())} aria-label="Pedido até" className="min-w-0 flex-1" />
+            <div className="flex min-w-0 sm:col-span-2">
+              <select
+                value={timeType}
+                onChange={(e) => {
+                  setTimeType(e.target.value);
+                  if (start || end) reset();
+                }}
+                aria-label="Tipo de data"
+                className={cx(inputClass, "!w-[170px] shrink-0 rounded-r-none border-r-0 pr-6 text-sm")}
+              >
+                {TIME_TYPES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              <div className={cx(inputClass, "flex min-w-0 flex-1 items-center gap-1 rounded-l-none px-2")}>
+                <input type="date" value={start} onChange={(e) => (setStart(e.target.value), reset())} aria-label="De" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+                <span className="text-ink-faint">→</span>
+                <input type="date" value={end} onChange={(e) => (setEnd(e.target.value), reset())} aria-label="Até" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+              </div>
             </div>
           </div>
           {anyFilter && (
