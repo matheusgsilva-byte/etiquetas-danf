@@ -76,6 +76,7 @@ interface ListResp {
   pages: number;
   orders: Order[];
   printCounts: { printed: number; unPrinted: number } | null;
+  pickupCounts: { to_pickup: number; pickup_exception: number; uploading: number } | null;
 }
 interface Opt {
   id: string;
@@ -119,6 +120,7 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   const toast = useToast();
   const [stage, setStage] = useState<StageId>("IMPRIMIR");
   const [printed, setPrinted] = useState<"0" | "1" | "">("0");
+  const [pickup, setPickup] = useState<"to_pickup" | "pickup_exception" | "uploading">("to_pickup");
   const [platform, setPlatform] = useState("");
   const [shopIds, setShopIds] = useState<string[]>([]);
   const [authIds, setAuthIds] = useState<string[]>([]);
@@ -145,6 +147,7 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
   const query = useMemo(() => {
     const q = new URLSearchParams({ stage, page: String(page), pageSize: String(PAGE) });
     if (stage === "IMPRIMIR" && printed) q.set("printed", printed);
+    if (stage === "RETIRADA") q.set("pickup", pickup);
     if (platform) q.set("platform", platform);
     if (shopIds.length) q.set("shopIds", shopIds.join(","));
     if (authIds.length) q.set("authIds", authIds.join(","));
@@ -157,7 +160,7 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
     if (end) q.set("end", end);
     if (search) q.set("search", search);
     return q;
-  }, [stage, printed, platform, shopIds, authIds, productTypes, printState, invoice, start, end, timeType, search, searchType, page]);
+  }, [stage, printed, pickup, platform, shopIds, authIds, productTypes, printState, invoice, start, end, timeType, search, searchType, page]);
 
   useEffect(() => {
     api<{ shops: Opt[]; shipping: Opt[] }>("/api/upseller/filters")
@@ -235,6 +238,21 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
     setPage(1);
     setSelected(new Map());
   };
+
+  // Ao entrar em "Para Retirada": se a aba atual está vazia, abre a que tem pedidos.
+  const autoPickup = useRef(false);
+  useEffect(() => {
+    if (stage === "RETIRADA") autoPickup.current = true;
+  }, [stage]);
+  useEffect(() => {
+    const c = data?.pickupCounts;
+    if (!c || !autoPickup.current) return;
+    autoPickup.current = false;
+    if (c[pickup] === 0) {
+      const other = (["to_pickup", "pickup_exception", "uploading"] as const).find((k) => c[k] > 0);
+      if (other) setPickup(other);
+    }
+  }, [data, pickup]);
 
   const orders = data?.orders ?? [];
   // Só "Para Imprimir" tem nota emitida e envio programado: só ali dá para mandar.
@@ -455,6 +473,32 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
               ))}
             </div>
           )}
+          {stage === "RETIRADA" && (
+            <div role="tablist" className="flex rounded-lg border border-line bg-raised p-0.5 text-sm">
+              {(
+                [
+                  ["to_pickup", "Para retirada"],
+                  ["pickup_exception", "Problema de retirada"],
+                  ["uploading", "Subindo rastreio"],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={pickup === v}
+                  onClick={() => {
+                    setPickup(v);
+                    reset();
+                  }}
+                  className={cx("rounded-md px-3 py-1.5", pickup === v ? "bg-ink font-medium text-paper" : "text-ink-soft hover:text-ink")}
+                >
+                  {label}
+                  {data?.pickupCounts && <span className="ml-1.5 tabular-nums opacity-70">{formatNumber(data.pickupCounts[v])}</span>}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="text-sm text-ink-soft">{data ? `${formatNumber(total)} pedidos` : ""}</span>
           <Button variant="ghost" size="sm" onClick={() => (load(), loadCounts())} disabled={loading} className="ml-auto">
             <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden /> Atualizar
@@ -466,11 +510,13 @@ function OrdersBrowser({ onAuthLost }: { onAuthLost: () => void }) {
         {/* Seleção */}
         {!canSend && (
           <Alert tone="info">
-            Aqui é só para ver. Emita a nota e programe o envio na UpSeller: quando o pedido chegar em{" "}
+            {stage === "EMITIR" || stage === "ENVIAR"
+              ? "Aqui é só para ver. Emita a nota e programe o envio na UpSeller: quando o pedido chegar em "
+              : "Aqui é só para ver. Só os pedidos em "}
             <button type="button" className="font-semibold text-action hover:underline" onClick={() => (setStage("IMPRIMIR"), reset())}>
               Para Imprimir
             </button>
-            , ele pode ir para a impressão em massa.
+            {stage === "EMITIR" || stage === "ENVIAR" ? ", ele pode ir para a impressão em massa." : " podem ir para a impressão em massa."}
           </Alert>
         )}
 

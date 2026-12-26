@@ -140,7 +140,7 @@ export const STAGES = {
   EMITIR: { label: "Para Emitir", form: { orderState: "invoice_pending", isVoided: 0, invoiceStatus: "to_issue" } },
   ENVIAR: { label: "Para Enviar", form: { orderState: "to_ship", isVoided: 0, arrangeStatus: "to_arrange" } },
   IMPRIMIR: { label: "Para Imprimir", form: { orderState: "in_process", isVoided: 0, labelStatus: "success", warehouseType: 0 } },
-  RETIRADA: { label: "Para Retirada", form: { orderState: "to_pickup", isVoided: 0, pickupStatus: "to_pickup" } },
+  RETIRADA: { label: "Para Retirada", form: { orderState: "to_pickup", isVoided: 0 } },
 } as const;
 export type StageId = keyof typeof STAGES;
 
@@ -150,6 +150,8 @@ export const SEARCH_TYPES = [0, 4, 8, 11, 3, 6, 10, 13, 9, 7, 12] as const;
 
 export interface OrderFilters {
   stage: StageId;
+  /** Só em "Para Retirada": to_pickup, pickup_exception (problema de retirada) ou uploading (subindo rastreio). */
+  pickup?: string;
   /** Só em "Para Imprimir": 0 = não impressos, 1 = impressos. */
   printed?: 0 | 1;
   platform?: string;
@@ -277,6 +279,7 @@ function filterForm(f: OrderFilters): Form {
     sortValue: 1,
     ...STAGES[f.stage].form,
     ...(f.stage === "IMPRIMIR" && f.printed !== undefined ? { printCount: f.printed } : {}),
+    ...(f.stage === "RETIRADA" ? { pickupStatus: f.pickup ?? "to_pickup" } : {}),
   };
 }
 
@@ -297,6 +300,16 @@ export async function printCounts(s: UpsellerSession, f: OrderFilters) {
     "/api/order/process-print-state-count",
     { ...filterForm({ ...f, stage: "IMPRIMIR", printed: undefined }), pageNum: 1, pageSize: 1 },
   );
+}
+
+/** Contagem das abas de "Para Retirada". */
+export async function pickupCounts(s: UpsellerSession, f: OrderFilters) {
+  const c = await call<{ toPickup: number; pickupException: number; uploading: number }>(s, "POST", "/api/order/pickup-state-count", {
+    ...filterForm({ ...f, stage: "RETIRADA", pickup: "to_pickup" }),
+    pageNum: 1,
+    pageSize: 1,
+  });
+  return { to_pickup: c.toPickup, pickup_exception: c.pickupException, uploading: c.uploading };
 }
 
 /** Quantos pedidos em cada etapa (o site calcula em segundo plano). */

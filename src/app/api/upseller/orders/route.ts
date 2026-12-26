@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { json, requireSession, route } from "@/lib/api";
 import { upsellerCall } from "@/lib/upseller-route";
-import { listOrders, orgSession, printCounts, SEARCH_TYPES, STAGES, TIME_TYPES, trackSession, type StageId } from "@/lib/upseller-web";
+import { listOrders, orgSession, pickupCounts, printCounts, SEARCH_TYPES, STAGES, TIME_TYPES, trackSession, type StageId } from "@/lib/upseller-web";
 
 export const runtime = "nodejs";
 
@@ -9,6 +9,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const q = z.object({
   stage: z.enum(Object.keys(STAGES) as [StageId, ...StageId[]]).default("IMPRIMIR"),
   printed: z.enum(["0", "1"]).optional(),
+  pickup: z.enum(["to_pickup", "pickup_exception", "uploading"]).optional(),
   platform: z.string().regex(/^[a-z_]{2,20}$/).optional(),
   shopIds: z.string().regex(/^[\d,]{1,4000}$/).optional(),
   authIds: z.string().regex(/^[\d,]{1,4000}$/).optional(),
@@ -32,6 +33,7 @@ export const GET = route(async (req) => {
   const f = {
     stage: p.stage,
     printed: p.printed === undefined ? undefined : (Number(p.printed) as 0 | 1),
+    pickup: p.pickup,
     platform: p.platform,
     shopIds: p.shopIds?.split(",").filter(Boolean),
     authIds: p.authIds?.split(",").filter(Boolean),
@@ -49,8 +51,12 @@ export const GET = route(async (req) => {
   };
   const out = await upsellerCall(() =>
     trackSession(s.org.id, async () => {
-      const [list, counts] = await Promise.all([listOrders(session, f), f.stage === "IMPRIMIR" ? printCounts(session, f) : null]);
-      return { ...list, printCounts: counts ? { printed: counts.printed, unPrinted: counts.unPrinted } : null };
+      const [list, counts, pickup] = await Promise.all([
+        listOrders(session, f),
+        f.stage === "IMPRIMIR" ? printCounts(session, f) : null,
+        f.stage === "RETIRADA" ? pickupCounts(session, f) : null,
+      ]);
+      return { ...list, printCounts: counts ? { printed: counts.printed, unPrinted: counts.unPrinted } : null, pickupCounts: pickup };
     }),
   );
   return json(out);
