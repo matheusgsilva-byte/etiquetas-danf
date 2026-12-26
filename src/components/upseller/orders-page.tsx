@@ -70,6 +70,8 @@ interface Order {
   timeoutAt: string | null;
   printed: boolean;
   items: Item[];
+  /** Situação no LabelHub (não muda nada na UpSeller). */
+  labelhub: { batchId: string; batchName: string; printedAt: string | null } | null;
 }
 interface ListResp {
   total: number;
@@ -634,9 +636,30 @@ function OrderRow({ order: o, checked, onToggle }: { order: Order; checked: bool
         <p className="truncate text-xs text-ink-faint">{o.platformOrderId}</p>
         <p className="mt-1 flex flex-wrap gap-1">
           <Badge>{PLATFORM_NAME[o.platform] ?? o.platform}</Badge>
-          {o.printed && <Badge tone="ok">Impresso</Badge>}
+          {o.printed && <Badge tone="ok">Impresso na UpSeller</Badge>}
         </p>
         <p className="mt-1 truncate text-xs text-ink-soft">{o.shopName}</p>
+        {o.labelhub && (
+          // No LabelHub: em qual impressão em massa está e se já saiu na impressora.
+          <div className="mt-2 space-y-1 text-xs">
+            <Link
+              href={`/massa/${o.labelhub.batchId}`}
+              title={o.labelhub.batchName}
+              className="flex items-center gap-1 font-medium text-action hover:underline"
+            >
+              <Boxes className="size-3.5 shrink-0" aria-hidden /> Na impressão em massa
+            </Link>
+            {o.labelhub.printedAt ? (
+              <p className="flex items-center gap-1 font-medium text-ok">
+                <Check className="size-3.5 shrink-0" aria-hidden /> Impresso em {formatDateTime(o.labelhub.printedAt)}
+              </p>
+            ) : (
+              <p className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-300">
+                <span className="size-2 shrink-0 rounded-full bg-current" aria-hidden /> Ainda não impresso
+              </p>
+            )}
+          </div>
+        )}
       </div>
       <div className="col-start-2 min-w-0 text-xs text-ink-soft md:col-start-auto">
         <p className="truncate text-sm text-ink">{o.buyerName}</p>
@@ -667,6 +690,8 @@ function SendModal({ open, onClose, orders, onSent }: { open: boolean; onClose: 
   }, [open]);
 
   const platforms = new Set(orders.map((o) => o.platform));
+  const already = orders.filter((o) => o.labelhub);
+  const alreadyPrinted = already.filter((o) => o.labelhub?.printedAt);
   const shops = new Set(orders.map((o) => o.shopName));
 
   async function send() {
@@ -743,6 +768,13 @@ function SendModal({ open, onClose, orders, onSent }: { open: boolean; onClose: 
               </Select>
             </label>
           </>
+        )}
+        {already.length > 0 && (
+          <Alert tone="warn">
+            {formatNumber(already.length)} {already.length === 1 ? "pedido já está" : "pedidos já estão"} numa impressão em massa
+            {alreadyPrinted.length > 0 && ` (${formatNumber(alreadyPrinted.length)} já ${alreadyPrinted.length === 1 ? "impresso" : "impressos"})`}. Se
+            continuar, {already.length === 1 ? "ele vai" : "eles vão"} de novo.
+          </Alert>
         )}
         {orders.length > 300 && (
           <p className="text-xs text-ink-faint">

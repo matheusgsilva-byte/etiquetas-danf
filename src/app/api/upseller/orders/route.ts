@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { json, requireSession, route } from "@/lib/api";
+import { batchLabel } from "@/lib/batch-name";
+import { db } from "@/lib/db";
 import { upsellerCall } from "@/lib/upseller-route";
 import { listOrders, orgSession, pickupCounts, printCounts, SEARCH_TYPES, STAGES, TIME_TYPES, trackSession, type StageId } from "@/lib/upseller-web";
 
@@ -59,5 +61,28 @@ export const GET = route(async (req) => {
       return { ...list, printCounts: counts ? { printed: counts.printed, unPrinted: counts.unPrinted } : null, pickupCounts: pickup };
     }),
   );
-  return json(out);
+  // Situação no LabelHub (pelo código UP impresso na etiqueta/DANFE): em qual
+  // impressão em massa está e se já foi impresso aqui. Nada disso muda a UpSeller.
+  const codes = [...new Set(out.orders.map((o) => o.upCode).filter(Boolean))];
+  const rows = codes.length
+    ? await db.label.findMany({
+        where: { orderRef: { in: codes }, excluded: false, batch: { orgId: s.org.id, deletedAt: null, kind: "MASS" } },
+        select: { orderRef: true, printedAt: true, batch: { select: { id: true, name: true, title: true, createdAt: true } } },
+      })
+    : [];
+  const info = new Map<string, { batchId: string; batchName: string; at: number; printedAt: Date | null }>();
+  for (const r of rows) {
+    const cur = info.get(r.orderRef!);
+    const at = r.batch.createdAt.getTime();
+    // Mais de uma impressão com o mesmo pedido: vale a mais recente.
+    if (!cur || at > cur.at) info.set(r.orderRef!, { batchId: r.batch.id, batchName: batchLabel(r.batch), at, printedAt: r.printedAt });
+    else if (at === cur.at && r.printedAt && (!cur.printedAt || r.printedAt > cur.printedAt)) cur.printedAt = r.printedAt;
+  }
+  return json({
+    ...out,
+    orders: out.orders.map((o) => {
+      const i = info.get(o.upCode);
+      return { ...o, labelhub: i ? { batchId: i.batchId, batchName: i.batchName, printedAt: i.printedAt } : null };
+    }),
+  });
 });

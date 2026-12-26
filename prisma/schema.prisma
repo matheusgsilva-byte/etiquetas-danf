@@ -272,6 +272,7 @@ model Label {
   @@unique([fileId, pageIndex])
   @@index([batchId, position])
   @@index([shipmentKey])
+  @@index([orderRef])
 }
 
 model Job {
